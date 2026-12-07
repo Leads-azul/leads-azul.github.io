@@ -200,6 +200,9 @@
   const icone = (n) => `<span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONES[n]}</svg></span>`;
   // Aviso de responsabilidade pelos dados (LGPD): fica no fim de todas as telas e tem um passo no tour.
   const TEXTO_DADOS = `Os dados dos leads disponibilizados neste portal são de uso exclusivo para a prospecção comercial da ${EMPRESA}. Ao acessá-los, o representante se torna responsável pela guarda e pelo uso adequado dessas informações, conforme a LGPD (Lei nº 13.709/2018). Qualquer compartilhamento, cópia ou vazamento indevido é de responsabilidade do representante.`;
+  // Versão do texto: se o texto mudar, troque a versão e todo mundo aceita de novo no próximo acesso.
+  const VERSAO_ACEITE = "2026-12-07";
+  const aceiteOk = () => !!(E.perfil && E.perfil.aceite_dados_versao === VERSAO_ACEITE && E.perfil.aceite_dados_em);
   const avisoDados = () => `<p class="aviso-dados">${icone("cadeado")}<span><b>Responsabilidade pelos dados.</b> ${esc(TEXTO_DADOS)}</span></p>`;
   const sobre = () => `${esc(TIME)} | ${esc(EMPRESA)}`;
   const ROTA = `<svg class="rota" viewBox="0 0 600 600" aria-hidden="true"><path d="M-40 520 C 160 420, 260 470, 360 300 S 560 120, 660 60" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="2 10" stroke-linecap="round"/><path d="M-40 600 C 200 520, 330 560, 430 400 S 600 260, 680 210" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 12" stroke-linecap="round" opacity=".6"/><g transform="translate(372 286) rotate(-38) scale(1.6)" fill="currentColor" stroke="none"><path d="M2 13l8-1 5-8h2l-2 8 5 1 2-2h1l-1 3 1 3h-1l-2-2-5 1 2 8h-2l-5-8-8-1z" transform="translate(-12 -12)"/></g></svg>`;
@@ -473,6 +476,8 @@
       if (!E.perfil) return telaSemCadastro(u.email);
       if (E.perfil.situacao !== "aprovado") return telaEspera();
       if (!ehTime() && !minhasUnidades().length) return telaEspera();
+      // Aceite da responsabilidade pelos dados: antes de carregar qualquer lead, uma vez por versão do texto.
+      if (!aceiteOk()) return telaAceite();
       if (!ehTime()) {
         let salva = null; try { salva = localStorage.getItem("portal-unidade"); } catch (e) { /* ignora */ }
         E.u = minhasUnidades().some(x => x.sigla === (E.u || salva)) ? (E.u || salva) : minhasUnidades()[0].sigla;
@@ -958,6 +963,31 @@
           : API.traduzir(e));
       }
     });
+  }
+
+  function telaAceite() {
+    if (pararObservar) { pararObservar(); pararObservar = null; chaveObservar = ""; }
+    const p = E.perfil;
+    $app.innerHTML = `
+      <div class="carregando"><div class="aceite-caixa" role="region" aria-labelledby="ac-titulo">
+        <p class="aceite-ola">Olá, ${esc(primeiroNome(p.nome))}!</p>
+        <h2 id="ac-titulo">${icone("cadeado")}Responsabilidade pelos dados</h2>
+        <p class="aceite-texto">${esc(TEXTO_DADOS)}</p>
+        <label class="aceite-marca"><input type="checkbox" id="ac-ok"> <span>Li e concordo. Sou responsável pelo uso dos dados que eu acessar neste portal.</span></label>
+        <div class="acoes"><button class="btn btn-primario" id="ac-bt" disabled>Concordar e entrar</button><button class="btn" id="ac-sair">Sair</button></div>
+        <p class="sub">O portal guarda a data e a hora do seu aceite. Este aviso também fica no fim de todas as telas.</p>
+      </div></div>`;
+    const ok = document.getElementById("ac-ok"), bt = document.getElementById("ac-bt");
+    ok.onchange = () => { bt.disabled = !ok.checked; };
+    document.getElementById("ac-sair").onclick = sair;
+    bt.onclick = async () => {
+      if (!ok.checked) return;
+      try {
+        await ocupado(bt, () => API.aceitarDados(VERSAO_ACEITE));
+        E.perfil.aceite_dados_versao = VERSAO_ACEITE; E.perfil.aceite_dados_em = new Date().toISOString();
+        iniciar();
+      } catch (e) { aviso(API.traduzir(e), true); }
+    };
   }
 
   function telaEspera() {
@@ -3177,7 +3207,7 @@
             <td>${esc(foneBonito(p.celular || ""))}</td>
             <td>${p.papel === "admin" ? "<b>Administrador</b><div class=\"sec\">Vê tudo e gerencia cadastros</div>" : p.papel === "time" ? "Time<div class=\"sec\">Vê e trabalha pedidos e leads</div>" : "Só as próprias unidades"}</td>
             <td>${data(p.criadoEm)}${p.situacao === "pendente" ? `<div class="sec espera-quem">${(() => { const u = unidadeInfo(p.siglaPrincipal); const d = u.dono_uid && u.dono_uid !== p.id ? perfilDe(u.dono_uid) : null;
-              return `${d && d.nome ? `Aguardando o dono (${esc(primeiroNome(d.nome))}) ou o time` : "Aguardando o time"} · pediu ${dias(p.criadoEm) ? "há " + dias(p.criadoEm) + " dia(s)" : "hoje"}`; })()}</div>` : ""}${p.situacao === "excluido" ? `<div class="sec">Inativo desde ${p.excluido_em ? data(p.excluido_em) : "–"}${p.excluido_por ? " por " + esc(p.excluido_por) : ""}</div>` : ""}</td>
+              return `${d && d.nome ? `Aguardando o dono (${esc(primeiroNome(d.nome))}) ou o time` : "Aguardando o time"} · pediu ${dias(p.criadoEm) ? "há " + dias(p.criadoEm) + " dia(s)" : "hoje"}`; })()}</div>` : ""}${p.situacao === "aprovado" ? `<div class="sec">${p.aceite_dados_em ? "Aceite dos dados " + esc(dataHora(p.aceite_dados_em)) : "Ainda sem o aceite dos dados"}</div>` : ""}${p.situacao === "excluido" ? `<div class="sec">Inativo desde ${p.excluido_em ? data(p.excluido_em) : "–"}${p.excluido_por ? " por " + esc(p.excluido_por) : ""}</div>` : ""}</td>
             <td><div class="acoes">
               ${!ehAdmin() ? (link ? `<a class="btn btn-p btn-zap" href="${esc(link)}" target="_blank" rel="noopener">WhatsApp</a>` : `<span class="sec">–</span>`)
               : p.situacao === "excluido" ? `<button class="btn btn-p" data-acao="reativar" data-id="${esc(p.id)}">Reativar</button><button class="btn btn-p btn-perigo-leve" data-acao="excluirDeVez" data-id="${esc(p.id)}">Excluir de vez</button>` : `

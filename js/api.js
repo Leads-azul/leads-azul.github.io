@@ -273,6 +273,8 @@
       async sair() { await auth.signOut(); },
       async trocarSenha(nova) { await auth.currentUser.updatePassword(nova); },
       async mudarMeuCelular(celular) { await db.doc("perfis/" + auth.currentUser.uid).update({ celular }); },
+      // Aceite do aviso de responsabilidade pelos dados: a data e a hora vêm do servidor do Google.
+      async aceitarDados(versao) { await db.doc("perfis/" + auth.currentUser.uid).update({ aceite_dados_versao: versao, aceite_dados_em: TS() }); },
 
       async meuPerfil() {
         const u = auth.currentUser; if (!u) return null;
@@ -760,6 +762,7 @@
       async sair() { usuario = null; },
       async trocarSenha() { await espera(); },
       async mudarMeuCelular(celular) { await espera(); if (!eu()) negar(); eu().celular = celular; },
+      async aceitarDados(versao) { await espera(); if (!eu()) negar(); eu().aceite_dados_versao = versao; eu().aceite_dados_em = new Date().toISOString(); },
       async meuPerfil() {
         if (!eu()) return null;
         const unidades = db.acessos.filter(a => a.uid === usuario.id).map(a => ({ ...copia(db.unidades.find(u => u.sigla === a.sigla) || { sigla: a.sigla }), acesso: a.situacao, principal: a.principal, acessoId: a.id }));
