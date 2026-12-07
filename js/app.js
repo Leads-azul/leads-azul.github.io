@@ -198,6 +198,9 @@
     sino: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>'
   };
   const icone = (n) => `<span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONES[n]}</svg></span>`;
+  // Aviso de responsabilidade pelos dados (LGPD): fica no fim de todas as telas e tem um passo no tour.
+  const TEXTO_DADOS = `Os dados dos leads disponibilizados neste portal são de uso exclusivo para a prospecção comercial da ${EMPRESA}. Ao acessá-los, o representante se torna responsável pela guarda e pelo uso adequado dessas informações, conforme a LGPD (Lei nº 13.709/2018). Qualquer compartilhamento, cópia ou vazamento indevido é de responsabilidade do representante.`;
+  const avisoDados = () => `<p class="aviso-dados">${icone("cadeado")}<span><b>Responsabilidade pelos dados.</b> ${esc(TEXTO_DADOS)}</span></p>`;
   const sobre = () => `${esc(TIME)} | ${esc(EMPRESA)}`;
   const ROTA = `<svg class="rota" viewBox="0 0 600 600" aria-hidden="true"><path d="M-40 520 C 160 420, 260 470, 360 300 S 560 120, 660 60" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="2 10" stroke-linecap="round"/><path d="M-40 600 C 200 520, 330 560, 430 400 S 600 260, 680 210" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 12" stroke-linecap="round" opacity=".6"/><g transform="translate(372 286) rotate(-38) scale(1.6)" fill="currentColor" stroke="none"><path d="M2 13l8-1 5-8h2l-2 8 5 1 2-2h1l-1 3 1 3h-1l-2-2-5 1 2 8h-2l-5-8-8-1z" transform="translate(-12 -12)"/></g></svg>`;
 
@@ -1114,7 +1117,7 @@
             <button class="link-btn" id="b-sair">Sair da conta</button>
           </div>
         </aside>
-        <main class="principal" id="principal">${["hoje", "leads"].includes(E.tela) ? cartaoAvisos() : ""}${conteudo()}<p class="rodape">${esc(cfg.nomeDoPortal || "Portal de Leads")}, ferramenta do time de ${esc(TIME)} | ${esc(EMPRESA)}${AUTORIA}</p></main>
+        <main class="principal" id="principal">${["hoje", "leads"].includes(E.tela) ? cartaoAvisos() : ""}${conteudo()}<p class="rodape">${esc(cfg.nomeDoPortal || "Portal de Leads")}, ferramenta do time de ${esc(TIME)} | ${esc(EMPRESA)}${AUTORIA}</p>${avisoDados()}</main>
       </div>`;
 
     if (AV.suportado === null) prepararAvisos();
@@ -3712,6 +3715,7 @@
         { tela: "pedidos", alvo: nav("pedidos"), titulo: "Meus pedidos", texto: `Acompanhe cada pedido: Recebido pelo time, Separando seus leads, Seus leads chegaram e Pedido fechado. Aqui também aparece quem do ${TIME} cuida da ${suaU()}, com o WhatsApp.` },
         ...(dono ? [{ tela: "equipe", alvo: nav("equipe"), titulo: "Minha equipe", texto: "Você é o dono da unidade. Convide seus vendedores por um link no WhatsApp e libere quem pedir acesso. Todos da equipe pedem e trabalham os leads." }] : []),
         { tela: "conta", alvo: nav("conta"), titulo: "Minha conta", texto: "Altere seu celular e sua senha, peça acesso a outra unidade, coloque o portal na tela do celular e reveja este tour." },
+        { tela: "leads", alvo: ".aviso-dados", destaque: true, titulo: "Responsabilidade pelos dados", texto: `Os dados dos leads são de uso exclusivo para a prospecção comercial da ${EMPRESA}. Ao acessá-los, você fica responsável por guardar e usar essas informações do jeito certo, conforme a LGPD. Qualquer compartilhamento, cópia ou vazamento indevido é de responsabilidade do representante. Este aviso fica sempre no fim de cada tela.` },
         { titulo: "Pronto!", texto: `Qualquer dúvida, chame o time de ${TIME} pelo WhatsApp em Meus pedidos. Bom trabalho!`, fim: true }
       ];
     }
@@ -3757,14 +3761,14 @@
         i = j; p = passos[i]; alvos = irPara(p);
       }
       const ultimo = i === passos.length - 1;
-      balao.innerHTML = `<p class="tour-conta">${i + 1} de ${passos.length}</p><h2 id="tour-titulo">${esc(p.titulo)}</h2><p>${esc(p.texto)}</p>
+      balao.innerHTML = `<p class="tour-conta">${i + 1} de ${passos.length}</p><h2 id="tour-titulo">${p.destaque ? icone("cadeado") : ""}${esc(p.titulo)}</h2><p>${esc(p.texto)}</p>
         <div class="tour-botoes">${i === 0 ? `<button type="button" class="btn" data-tour="pular">Pular o tour</button>` : `<button type="button" class="btn" data-tour="voltar">Voltar</button>`}
         <button type="button" class="btn btn-primario" data-tour="${ultimo ? "fim" : "proximo"}">${i === 0 ? "Começar" : ultimo ? "Concluir" : "Próximo"}</button></div>
         ${i > 0 && !ultimo ? `<button type="button" class="link-btn tour-sair" data-tour="pular">Sair do tour</button>` : ""}`;
       balao.querySelectorAll("[data-tour]").forEach(b => b.onclick = () => acao(b.dataset.tour));
       if (!alvos) {
         luz.hidden = true; fundo.classList.add("escuro");
-        balao.className = "tour-balao centro";
+        balao.className = "tour-balao centro" + (p.destaque ? " destaque" : "");
         balao.style.left = ""; balao.style.top = "";
       } else {
         fundo.classList.remove("escuro");
@@ -3775,8 +3779,8 @@
         // traz o alvo para a tela, se precisar
         if (rolou !== i && (r0.top < 70 || r0.top > window.innerHeight * .6)) { rolou = i; window.scrollBy(0, r0.top - 110); return requestAnimationFrame(mostrar); }
         const m = 6, r = { left: r0.left - m, top: r0.top - m, width: Math.min(r0.right - r0.left, window.innerWidth) + 2 * m, height: Math.min(r0.bottom - r0.top, window.innerHeight * .55) + 2 * m };
-        Object.assign(luz.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" }); luz.hidden = false;
-        balao.className = "tour-balao";
+        Object.assign(luz.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" }); luz.hidden = false; luz.classList.toggle("destaque", !!p.destaque);
+        balao.className = "tour-balao" + (p.destaque ? " destaque" : "");
         const bw = Math.min(360, window.innerWidth - 32), bh = balao.offsetHeight || 200;
         let x, y;
         if (r.left + r.width + 16 + bw < window.innerWidth && r.width < window.innerWidth * .4) { x = r.left + r.width + 14; y = Math.max(16, Math.min(r.top, window.innerHeight - bh - 16)); }

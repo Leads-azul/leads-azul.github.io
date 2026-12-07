@@ -827,3 +827,14 @@ tr.vencido td { color: var(--muted); }
 /* Regra de senha: lista que marca ✓ conforme a pessoa digita */
 .regras-senha { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
 .regras-senha li.ok { color: #1E7B4A; font-weight: 500; }
+
+/* ---------- Aviso de responsabilidade pelos dados (LGPD) ---------- */
+.aviso-dados { display: flex; gap: 8px; align-items: flex-start; max-width: 780px; margin: 14px auto 0; padding: 12px 4px 4px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 1.55; text-align: left; }
+.aviso-dados b { color: var(--ink); font-weight: 600; }
+.aviso-dados .icone { width: 16px; height: 16px; margin-top: 1px; background: none; color: #B7791F; }
+.aviso-dados .icone svg { width: 14px; height: 14px; }
+.tour-luz.destaque { box-shadow: 0 0 0 9999px rgba(20, 33, 61, .62), 0 0 0 3px #FFC23D, 0 0 0 9px rgba(255, 194, 61, .35); }
+.tour-balao.destaque { border-top: 5px solid #FFC23D; }
+.tour-balao.destaque h2 { display: flex; align-items: center; gap: 10px; }
+.tour-balao.destaque h2 .icone { width: 32px; height: 32px; background: #FFF4D6; color: #B7791F; }
+.tour-balao.destaque h2 .icone svg { width: 17px; height: 17px; }
