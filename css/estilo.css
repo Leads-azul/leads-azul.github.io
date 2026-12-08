@@ -850,3 +850,6 @@ tr.vencido td { color: var(--muted); }
 .aceite-marca input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--blue); }
 .aceite-caixa .acoes { margin-top: 16px; }
 .aceite-caixa .sub { margin: 14px 0 0; font-size: 12.5px; }
+.pilulas [data-pilula="aceite"] .icone { width: 14px; height: 14px; margin-right: 5px; background: none; color: #B7791F; vertical-align: -2px; }
+.pilulas [data-pilula="aceite"] .icone svg { width: 13px; height: 13px; }
+.pilulas [data-pilula="aceite"][aria-pressed="true"] .icone { color: inherit; }

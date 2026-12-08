@@ -19,7 +19,7 @@
   const E = {
     perfil: null, perfis: [], acessos: [], unidades: [], pedidos: [], leads: [],
     u: null, tela: null, vista: window.innerWidth < 900 ? "lista" : "kanban",
-    f: { busca: "", status: "", regiao: "", loja: "", base: "atual", situacao: "abertos", cadastro: "pendente" }
+    f: { busca: "", status: "", regiao: "", loja: "", base: "atual", situacao: "abertos", cadastro: "pendente", aceite: "todos" }
   };
 
   // ------------------------------------------------------------------
@@ -202,6 +202,7 @@
   const TEXTO_DADOS = `Os dados dos leads disponibilizados neste portal são de uso exclusivo para a prospecção comercial da ${EMPRESA}. Ao acessá-los, o representante se torna responsável pela guarda e pelo uso adequado dessas informações, conforme a LGPD (Lei nº 13.709/2018). Qualquer compartilhamento, cópia ou vazamento indevido é de responsabilidade do representante.`;
   // Versão do texto: se o texto mudar, troque a versão e todo mundo aceita de novo no próximo acesso.
   const VERSAO_ACEITE = "2026-12-07";
+  const semAceite = (p) => !!p && p.situacao === "aprovado" && p.aceite_dados_versao !== VERSAO_ACEITE;
   const aceiteOk = () => !!(E.perfil && E.perfil.aceite_dados_versao === VERSAO_ACEITE && E.perfil.aceite_dados_em);
   const avisoDados = () => `<p class="aviso-dados">${icone("cadeado")}<span><b>Responsabilidade pelos dados.</b> ${esc(TEXTO_DADOS)}</span></p>`;
   const sobre = () => `${esc(TIME)} | ${esc(EMPRESA)}`;
@@ -3165,9 +3166,13 @@
     const unidadesDe = (id) => E.acessos.filter(a => a.uid === id);
     const unidadeInfo = (sigla) => E.unidades.find(u => u.sigla === sigla) || {};
     const contar = (s) => E.perfis.filter(p => p.situacao === s).length;
-    const lista = E.perfis.filter(p => p.situacao === E.f.cadastro && (!b || norm([p.nome, p.email, unidadesDe(p.id).map(a => a.sigla).join(" ")].join(" ")).includes(b)));
+    const nSemAceite = E.perfis.filter(semAceite).length;
+    const soSemAceite = E.f.cadastro === "aprovado" && E.f.aceite === "sem";
+    const lista = E.perfis.filter(p => p.situacao === E.f.cadastro && (!soSemAceite || semAceite(p)) && (!b || norm([p.nome, p.email, unidadesDe(p.id).map(a => a.sigla).join(" ")].join(" ")).includes(b)));
     const extras = E.acessos.filter(a => a.situacao === "pendente" && !a.principal && perfilDe(a.uid).situacao === "aprovado");
-    const msg = (p) => p.situacao === "aprovado"
+    const msg = (p) => semAceite(p)
+      ? `Olá, ${primeiroNome(p.nome)}! Para continuar usando o Portal de Leads, entre em ${urlPortal()} e confirme o aviso de responsabilidade pelos dados. Leva menos de um minuto.`
+      : p.situacao === "aprovado"
       ? `Olá, ${primeiroNome(p.nome)}! Seu acesso ao Portal de Leads foi liberado. Entre em ${urlPortal()} com seu e-mail e a senha que você criou.`
       : `Olá, ${primeiroNome(p.nome)}! Recebemos seu cadastro no Portal de Leads e já estamos conferindo.`;
     return `
@@ -3188,6 +3193,10 @@
         <div class="pilulas" role="group" aria-label="Situação do cadastro">
           ${[["pendente", "Aguardando"], ["aprovado", "Aprovados"], ["recusado", "Recusados"], ["excluido", "Inativos"]].map(([v, r]) => `<button data-pilula="cadastro" data-valor="${v}" aria-pressed="${E.f.cadastro === v}">${r} (${contar(v)})</button>`).join("")}
         </div>
+        ${E.f.cadastro === "aprovado" ? `<div class="pilulas" role="group" aria-label="Aceite dos dados">
+          <button data-pilula="aceite" data-valor="todos" aria-pressed="${E.f.aceite !== "sem"}">Todos</button>
+          <button data-pilula="aceite" data-valor="sem" aria-pressed="${E.f.aceite === "sem"}">${icone("cadeado")}Sem aceite dos dados (${nSemAceite})</button>
+        </div>` : ""}
         <div class="campo busca"><label for="f-busca">Buscar</label><input id="f-busca" type="search" data-filtro="busca" value="${esc(E.f.busca)}" placeholder="Nome, e-mail ou unidade"></div>
       </div>
       ${lista.length ? `<div class="tabela-wrap"><table>
@@ -3207,7 +3216,8 @@
             <td>${esc(foneBonito(p.celular || ""))}</td>
             <td>${p.papel === "admin" ? "<b>Administrador</b><div class=\"sec\">Vê tudo e gerencia cadastros</div>" : p.papel === "time" ? "Time<div class=\"sec\">Vê e trabalha pedidos e leads</div>" : "Só as próprias unidades"}</td>
             <td>${data(p.criadoEm)}${p.situacao === "pendente" ? `<div class="sec espera-quem">${(() => { const u = unidadeInfo(p.siglaPrincipal); const d = u.dono_uid && u.dono_uid !== p.id ? perfilDe(u.dono_uid) : null;
-              return `${d && d.nome ? `Aguardando o dono (${esc(primeiroNome(d.nome))}) ou o time` : "Aguardando o time"} · pediu ${dias(p.criadoEm) ? "há " + dias(p.criadoEm) + " dia(s)" : "hoje"}`; })()}</div>` : ""}${p.situacao === "aprovado" ? `<div class="sec">${p.aceite_dados_em ? "Aceite dos dados " + esc(dataHora(p.aceite_dados_em)) : "Ainda sem o aceite dos dados"}</div>` : ""}${p.situacao === "excluido" ? `<div class="sec">Inativo desde ${p.excluido_em ? data(p.excluido_em) : "–"}${p.excluido_por ? " por " + esc(p.excluido_por) : ""}</div>` : ""}</td>
+              return `${d && d.nome ? `Aguardando o dono (${esc(primeiroNome(d.nome))}) ou o time` : "Aguardando o time"} · pediu ${dias(p.criadoEm) ? "há " + dias(p.criadoEm) + " dia(s)" : "hoje"}`; })()}</div>` : ""}${p.situacao === "aprovado" ? (!semAceite(p) ? `<div class="sec">Aceite dos dados ${esc(dataHora(p.aceite_dados_em))}</div>`
+              : `<div class="sec"><span class="etiqueta alerta">${p.aceite_dados_em ? "Falta aceitar o texto novo" : "Sem aceite dos dados"}</span>${p.aceite_dados_em ? ` <span>último aceite ${esc(dataHora(p.aceite_dados_em))}</span>` : ""}</div>`) : ""}${p.situacao === "excluido" ? `<div class="sec">Inativo desde ${p.excluido_em ? data(p.excluido_em) : "–"}${p.excluido_por ? " por " + esc(p.excluido_por) : ""}</div>` : ""}</td>
             <td><div class="acoes">
               ${!ehAdmin() ? (link ? `<a class="btn btn-p btn-zap" href="${esc(link)}" target="_blank" rel="noopener">WhatsApp</a>` : `<span class="sec">–</span>`)
               : p.situacao === "excluido" ? `<button class="btn btn-p" data-acao="reativar" data-id="${esc(p.id)}">Reativar</button><button class="btn btn-p btn-perigo-leve" data-acao="excluirDeVez" data-id="${esc(p.id)}">Excluir de vez</button>` : `
@@ -3222,7 +3232,7 @@
               ${!eu ? `<button class="btn btn-p btn-perigo-leve" data-acao="excluir" data-id="${esc(p.id)}">Excluir cadastro</button>` : ""}`}`}
             </div></td></tr>`;
         }).join("")}</tbody></table></div>`
-      : `<div class="vazio"><h2>${E.f.cadastro === "pendente" ? "Nenhum cadastro aguardando" : E.f.cadastro === "excluido" ? "Nenhum cadastro inativo" : "Nenhum cadastro aqui"}</h2><p>${E.f.cadastro === "pendente" ? "Quando um representante criar o acesso, ele aparece aqui para aprovação." : "Mude a aba para ver os outros cadastros."}</p></div>`}`;
+      : `<div class="vazio"><h2>${E.f.cadastro === "pendente" ? "Nenhum cadastro aguardando" : E.f.cadastro === "excluido" ? "Nenhum cadastro inativo" : soSemAceite ? "Todos já deram o aceite" : "Nenhum cadastro aqui"}</h2><p>${E.f.cadastro === "pendente" ? "Quando um representante criar o acesso, ele aparece aqui para aprovação." : "Mude a aba para ver os outros cadastros."}</p></div>`}`;
   }
 
   // ---- Equipe comercial: gerente → coordenador → executivos ----
