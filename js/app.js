@@ -91,9 +91,23 @@
     return v.toLowerCase().split(/(\s+)/).map((p, i) => SIGLAS.has(p) ? p.toUpperCase() : (i && MINUSCULAS.has(p)) ? p : p.charAt(0).toUpperCase() + p.slice(1)).join("");
   }
   // "oSASCO/sP" -> "Osasco/SP"; "são paulo - sp" -> "São Paulo/SP"; "sao jose dos campos" -> "Sao Jose dos Campos".
+  // Estados (para pedir o estado inteiro no pedido de leads). Formato guardado: "SP (estado inteiro)".
+  const ESTADOS = { AC: "Acre", AL: "Alagoas", AP: "Amapá", AM: "Amazonas", BA: "Bahia", CE: "Ceará", DF: "Distrito Federal", ES: "Espírito Santo", GO: "Goiás", MA: "Maranhão", MT: "Mato Grosso", MS: "Mato Grosso do Sul", MG: "Minas Gerais", PA: "Pará", PB: "Paraíba", PR: "Paraná", PE: "Pernambuco", PI: "Piauí", RJ: "Rio de Janeiro", RN: "Rio Grande do Norte", RS: "Rio Grande do Sul", RO: "Rondônia", RR: "Roraima", SC: "Santa Catarina", SP: "São Paulo", SE: "Sergipe", TO: "Tocantins" };
+  const ROTULO_ESTADO = " (estado inteiro)";
+  // "SP", "sp (estado inteiro)", "Estado de São Paulo" -> "SP (estado inteiro)". Só o nome ("São Paulo") continua sendo a cidade.
+  function estadoUf(v) {
+    const t = String(v || "").trim().replace(/\s+/g, " ");
+    let m = t.match(/^([A-Za-z]{2})(?:\s*\(\s*estado( inteiro)?\s*\)|\s*-\s*estado inteiro)?$/i);
+    if (m && ESTADOS[m[1].toUpperCase()]) return m[1].toUpperCase() + ROTULO_ESTADO;
+    m = t.match(/^(?:todo o |o )?estado (?:de |do |da )?(.+)$/i);
+    if (m) { const k = norm(m[1]); const uf = Object.keys(ESTADOS).find(u => norm(ESTADOS[u]) === k || u.toLowerCase() === k); if (uf) return uf + ROTULO_ESTADO; }
+    return "";
+  }
   function cidadeUf(v) {
     const t = String(v || "").trim().replace(/\s+/g, " ");
     if (!t) return t;
+    const est = estadoUf(t);
+    if (est) return est;
     const m = t.match(/^(.*?)(?:\s*[\/\-,]\s*([A-Za-z]{2}))?$/);
     const cap = (p) => p.split("-").map(x => x.charAt(0).toUpperCase() + x.slice(1)).join("-");
     const cidade = (m ? m[1] : t).toLowerCase().split(" ").map((p, i) => (i && MINUSCULAS.has(p)) ? p : cap(p)).join(" ");
@@ -585,7 +599,7 @@
           </div>
           <ol class="passos">
             <li><span class="n">1</span><span><b>Crie seu acesso</b>Com o seu e-mail Azul. Representantes usam o e-mail com a sigla da unidade.</span></li>
-            <li><span class="n">2</span><span><b>Peça uma base</b>Até 3 segmentos e 3 cidades. São ${MAX} leads por pedido.</span></li>
+            <li><span class="n">2</span><span><b>Peça uma base</b>Até 3 segmentos e 3 cidades ou estados. São ${MAX} leads por pedido.</span></li>
             <li><span class="n">3</span><span><b>Trabalhe os contatos</b>Tire os leads de Novo e Prospecção para liberar a próxima base.</span></li>
           </ol>
           <p class="rodape-lado">Ferramenta interna do time de ${esc(TIME)}. Este portal tem login próprio e não usa a senha da sua conta Azul.${AUTORIA}</p>
@@ -625,7 +639,7 @@
   }
   const regiaoDaCidade = (t) => { const uf = String(t || "").split("/")[1]; return (window.REGIAO_DA_UF || {})[uf] || ""; };
   // Liga o autocompletar num campo de cidade. "regiao" (opcional): select de região preenchido pela UF, se estiver vazio.
-  function ligarCidade(input, regiao) {
+  function ligarCidade(input, regiao, opcoes = {}) {
     if (!input || input.dataset.cidadeLigada) return;
     input.dataset.cidadeLigada = "1";
     input.setAttribute("autocomplete", "off");
@@ -649,9 +663,13 @@
       const base = listaMunicipios().filter(m => !uf || m.uf.startsWith(uf));
       const comeca = base.filter(m => m.k.startsWith(k)).sort((a, b) => a.k.length - b.k.length || a.k.localeCompare(b.k));
       const contem = k.length >= 3 ? base.filter(m => !m.k.startsWith(k) && m.k.includes(k)).sort((a, b) => a.k.localeCompare(b.k)) : [];
-      const achados = comeca.concat(contem).slice(0, 8);
+      // Estados primeiro (só onde o campo aceita o estado inteiro): pelo nome, pela sigla ou "estado de ...".
+      const kEst = norm(q.replace(/^(?:todo o |o )?estado (?:de |do |da )?/i, ""));
+      const estados = !opcoes.estados || !kEst ? [] : Object.keys(ESTADOS).filter(u => norm(ESTADOS[u]).startsWith(kEst) || (kEst.length === 2 && u.toLowerCase() === kEst))
+        .map(u => ({ t: u + ROTULO_ESTADO, n: ESTADOS[u], estado: u })).slice(0, 3);
+      const achados = estados.concat(comeca.concat(contem).slice(0, 8 - estados.length));
       if (!achados.length || (achados.length === 1 && achados[0].t === q)) return fecharLista();
-      lista.innerHTML = achados.map((m, i) => `<button type="button" role="option" tabindex="-1" data-cid="${esc(m.t)}"${i === 0 ? ' class="ativo"' : ""}>${esc(m.n)}<small>/${m.uf}</small></button>`).join("");
+      lista.innerHTML = achados.map((m, i) => `<button type="button" role="option" tabindex="-1" data-cid="${esc(m.t)}"${i === 0 ? ' class="ativo"' : ""}>${m.estado ? `${esc(m.n)}<small class="est">estado inteiro · ${m.estado}</small>` : `${esc(m.n)}<small>/${m.uf}</small>`}</button>`).join("");
       lista.hidden = false;
       lista.querySelectorAll("[data-cid]").forEach(b => b.addEventListener("mousedown", (e) => { e.preventDefault(); escolher(b.dataset.cid); }));
     };
@@ -2290,7 +2308,7 @@
     const trabalhados = doBase.length - abertos;
 
     if (!base) {
-      return `<div class="vazio"><h2>${estaU()} ainda não tem leads</h2><p>Peça a primeira base escolhendo até 3 segmentos fortes e até 3 cidades. São ${MAX} leads por pedido.</p><button class="btn btn-primario" data-acao="novoPedido">Pedir leads</button></div>`;
+      return `<div class="vazio"><h2>${estaU()} ainda não tem leads</h2><p>Peça a primeira base escolhendo até 3 segmentos fortes e até 3 cidades ou estados. São ${MAX} leads por pedido.</p><button class="btn btn-primario" data-acao="novoPedido">Pedir leads</button></div>`;
     }
     let titulo, texto, acao = "";
     if (andamento) {
@@ -2589,33 +2607,56 @@
     });
   }
 
-  // Campo de segmentos com busca (até 3).
+  // Campo de segmentos (até 3): lista suspensa que abre ao tocar no campo, com busca. Só vale segmento da lista.
   function campoSegmentos(raiz, escolhidos) {
     const entrada = raiz.querySelector("#p-busca"), lista = raiz.querySelector("#p-lista"), chips = raiz.querySelector("#p-chips");
+    let aberta = false;
+    const fecharLista = () => { aberta = false; lista.hidden = true; lista.innerHTML = ""; entrada.setAttribute("aria-expanded", "false"); };
     const desenharChips = () => {
       chips.innerHTML = escolhidos.map((s, i) => `<span class="chip">${esc(s)}<button type="button" aria-label="Tirar ${esc(s)}" data-tirar="${i}">×</button></span>`).join("");
-      chips.querySelectorAll("[data-tirar]").forEach(b => b.onclick = () => { escolhidos.splice(Number(b.dataset.tirar), 1); desenharChips(); filtrar(); });
+      chips.querySelectorAll("[data-tirar]").forEach(b => b.onclick = () => { escolhidos.splice(Number(b.dataset.tirar), 1); desenharChips(); if (aberta) filtrar(); });
       entrada.disabled = escolhidos.length >= 3;
-      entrada.placeholder = escolhidos.length >= 3 ? "Limite de 3 segmentos" : "Digite para buscar, ex.: comércio";
+      entrada.placeholder = escolhidos.length >= 3 ? "Limite de 3 segmentos" : "Toque para escolher ou digite para buscar";
+      if (escolhidos.length >= 3) fecharLista();
     };
+    const escolher = (sg) => { if (escolhidos.length >= 3 || escolhidos.includes(sg)) return; escolhidos.push(sg); entrada.value = ""; desenharChips(); if (escolhidos.length < 3) filtrar(); avisar(); };
     const filtrar = () => {
+      if (entrada.disabled) return fecharLista();
       const q = norm(entrada.value);
-      if (!q) { lista.hidden = true; lista.innerHTML = ""; return; }
-      const achados = L.segmentos.filter(s => norm(s).includes(q) && !escolhidos.includes(s)).slice(0, 8);
-      lista.innerHTML = achados.length ? achados.map((s, i) => `<button type="button" class="${i === 0 ? "ativo" : ""}" data-seg="${esc(s)}">${esc(s)}</button>`).join("") : `<div class="nada">Nenhum segmento encontrado</div>`;
-      lista.hidden = false;
-      lista.querySelectorAll("[data-seg]").forEach(b => b.onclick = () => { escolhidos.push(b.dataset.seg); entrada.value = ""; desenharChips(); filtrar(); entrada.focus(); });
+      const achados = L.segmentos.filter(s => (!q || norm(s).includes(q)) && !escolhidos.includes(s));
+      lista.innerHTML = achados.length ? achados.map((s, i) => `<button type="button" role="option" tabindex="-1" class="${i === 0 ? "ativo" : ""}" data-seg="${esc(s)}">${esc(s)}</button>`).join("") : `<div class="nada">Nenhum segmento da lista tem “${esc(entrada.value.trim())}”</div>`;
+      lista.hidden = false; aberta = true; entrada.setAttribute("aria-expanded", "true");
+      lista.querySelectorAll("[data-seg]").forEach(b => b.addEventListener("mousedown", (e) => { e.preventDefault(); escolher(b.dataset.seg); }));
     };
+    entrada.setAttribute("role", "combobox"); entrada.setAttribute("aria-controls", "p-lista"); entrada.setAttribute("aria-expanded", "false");
+    lista.setAttribute("role", "listbox");
     entrada.addEventListener("input", filtrar);
-    entrada.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const p = lista.querySelector("[data-seg]"); if (p) p.click(); } });
+    entrada.addEventListener("focus", filtrar);
+    entrada.addEventListener("click", () => { if (!aberta) filtrar(); });
+    entrada.addEventListener("blur", () => setTimeout(fecharLista, 150));
+    entrada.addEventListener("keydown", (e) => {
+      const bs = [...lista.querySelectorAll("[data-seg]")]; let i = bs.findIndex(b => b.classList.contains("ativo"));
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault(); if (!aberta) return filtrar(); if (!bs.length) return;
+        if (bs[i]) bs[i].classList.remove("ativo");
+        i = (i + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length; bs[i].classList.add("ativo"); bs[i].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") { e.preventDefault(); if (aberta && bs[i]) escolher(bs[i].dataset.seg); }
+      else if (e.key === "Escape" && aberta) { e.preventDefault(); e.stopPropagation(); fecharLista(); }
+    });
     desenharChips();
     let ouvinte = null;
     const avisar = () => { if (ouvinte) ouvinte(); };
     chips.addEventListener("click", () => setTimeout(avisar, 0));
-    lista.addEventListener("click", () => setTimeout(avisar, 0));
     return {
-      adicionar(sg) { if (escolhidos.length >= 3 || escolhidos.includes(sg)) return; escolhidos.push(sg); desenharChips(); filtrar(); avisar(); },
-      aoMudar(f) { ouvinte = f; }
+      adicionar(sg) { escolher(sg); fecharLista(); },
+      aoMudar(f) { ouvinte = f; },
+      // Texto digitado que não virou segmento: se for igual a um da lista, entra; se não, o pedido não segue.
+      conferirDigitado() {
+        const t = entrada.value.trim(); if (!t) return "";
+        const igual = L.segmentos.find(s => norm(s) === norm(t));
+        if (igual) { if (!escolhidos.includes(igual)) escolher(igual); entrada.value = ""; fecharLista(); return ""; }
+        return `“${t}” não está na lista de segmentos. Escolha um segmento da lista ou apague o texto do campo.`;
+      }
     };
   }
 
@@ -2630,7 +2671,8 @@
         <div class="campo"><label for="p-unid">${ehExec() ? "Carteira" : "Unidade"}</label><select id="p-unid"${opcoesU.length < 2 ? " disabled" : ""}>${opcoesU.map(u => `<option value="${esc(u.sigla)}"${u.sigla === atual.sigla ? " selected" : ""}>${esc(rotulo(u.sigla))} · ${esc(u.cidade_uf || "")} · ${esc(u.regiao || "")}</option>`).join("")}</select></div>
         <div class="campo busca-seg"><label for="p-busca">Segmentos (até 3)</label><input id="p-busca" type="text" autocomplete="off"><div class="lista-seg" id="p-lista" hidden></div><div class="chips" id="p-chips"></div>
           <div class="seg-sugeridos" id="p-sugest" hidden></div></div>
-        <div class="campo"><label>Cidades de interesse (até 3, opcional)</label><div class="grade-3"><input type="text" id="p-c1" placeholder="Cidade/UF"><input type="text" id="p-c2" placeholder="Cidade/UF"><input type="text" id="p-c3" placeholder="Cidade/UF"></div></div>
+        <div class="campo"><label>Cidades ou estados de interesse (até 3, opcional)</label><div class="grade-3"><input type="text" id="p-c1" placeholder="Cidade/UF ou estado"><input type="text" id="p-c2" placeholder="Cidade/UF ou estado"><input type="text" id="p-c3" placeholder="Cidade/UF ou estado"></div>
+          <span class="dica">Para pedir o <b>estado inteiro</b>, digite o nome ou a sigla do estado (ex.: SP) e escolha “estado inteiro” na lista.</span></div>
         <div class="campo"><label for="p-emp">Empresas específicas (opcional)</label><textarea id="p-emp" rows="3" placeholder="Razão social, CNPJ ou CNAE, um por linha"></textarea></div>
         <div class="info-pedido">ℹ️ <span>Cada pedido traz <b>até ${MAX} leads</b>. A base chega na <b>sexta-feira</b> seguinte ao pedido, conforme a disponibilidade do time.</span></div>
         <div class="erro-form" id="p-erro" hidden></div>
@@ -2638,7 +2680,7 @@
       <div class="janela-rodape"><button class="btn" data-fechar>Cancelar</button><button class="btn btn-primario" id="p-enviar">Enviar pedido</button></div>`,
     (j) => {
       const seg = campoSegmentos(j, escolhidos);
-      ["#p-c1", "#p-c2", "#p-c3"].forEach(x => ligarCidade(j.querySelector(x)));
+      ["#p-c1", "#p-c2", "#p-c3"].forEach(x => ligarCidade(j.querySelector(x), null, { estados: true }));
       const sugerir = () => {
         const caixa = j.querySelector("#p-sugest"), u = unidade();
         const lista = segmentosSugeridos(u && u.regiao).filter(x => !escolhidos.includes(x.seg));
@@ -2653,7 +2695,9 @@
       j.querySelector("#p-enviar").addEventListener("click", async (ev) => {
         const erro = j.querySelector("#p-erro");
         const u = unidade();
-        if (!escolhidos.length) { erro.textContent = "Escolha pelo menos um segmento."; erro.hidden = false; return; }
+        const foraDaLista = seg.conferirDigitado();
+        if (foraDaLista) { erro.textContent = foraDaLista; erro.hidden = false; return; }
+        if (!escolhidos.length) { erro.textContent = "Escolha pelo menos um segmento da lista."; erro.hidden = false; return; }
         const cidades = ["#p-c1", "#p-c2", "#p-c3"].map(x => cidadeUf(j.querySelector(x).value)).filter(Boolean);
         const empresas = j.querySelector("#p-emp").value.trim();
         const bt = ev.currentTarget;
@@ -3749,7 +3793,7 @@
       return [
         { titulo: `Olá, ${nome}! Boas-vindas ao ${cfg.nomeDoPortal || "Portal de Leads"}`, texto: `Em menos de um minuto mostramos onde fica cada coisa. Dá para rever este tour quando quiser em Minha conta.` },
         { tela: "leads", alvo: nav("leads"), titulo: "Meus leads", texto: `Aqui ficam os leads da ${suaU()}. O número amarelo mostra quantos contatos estão marcados para hoje.` },
-        { tela: "leads", alvo: "section.base, .vazio [data-acao=novoPedido]", titulo: "Pedir uma base", texto: `Cada pedido traz até ${MAX} leads, com até 3 segmentos e 3 cidades. Para pedir a próxima base, tire todos os leads de Novo e Prospecção.` },
+        { tela: "leads", alvo: "section.base, .vazio [data-acao=novoPedido]", titulo: "Pedir uma base", texto: `Cada pedido traz até ${MAX} leads, com até 3 segmentos e 3 cidades ou estados. Para pedir a próxima base, tire todos os leads de Novo e Prospecção.` },
         { tela: "leads", alvo: "section.hoje", titulo: "Para hoje", texto: `Os retornos marcados para hoje aparecem aqui, com WhatsApp e ligação a um toque. Se não der hoje, use Adiar.${temEquipe((unidade() || {}).sigla) ? " Em “Meus” ficam os leads que você cuida; em “Da unidade”, os de todo mundo." : ""}` },
         { tela: "leads", alvo: ".quadro, .tabela-wrap", titulo: "Seus leads por status", texto: `${ehCelular() ? "Toque no lead" : "Clique no cartão"} para abrir a ficha com telefones, e-mails, próximo contato e histórico. Depois de cada WhatsApp, ligação ou e-mail, o portal pergunta “Como foi?”: duas respostas e pronto, tudo fica salvo.` },
         { tela: "pedidos", alvo: nav("pedidos"), titulo: "Meus pedidos", texto: `Acompanhe cada pedido: Recebido pelo time, Separando seus leads, Seus leads chegaram e Pedido fechado. Aqui também aparece quem do ${TIME} cuida da ${suaU()}, com o WhatsApp.` },
