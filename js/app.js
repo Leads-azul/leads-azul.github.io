@@ -545,7 +545,7 @@
           const regional = ["Gerente", "Coordenador"].includes(nivel) && !!reg;
           const ligadas = await API.equipeComercial();
           const todas = (nivel === "Gerente geral" || regional) ? await API.unidades() : [];
-          const extras = nivel === "Gerente geral" ? todas : todas.filter(u => u.regiao === reg && u.tipo !== "executivo");
+          const extras = nivel === "Gerente geral" ? todas : todas.filter(u => u.regiao === reg && !ehCarteira(u));
           const mapa = new Map();
           [...ligadas, ...extras].forEach(u => { if (u && u.sigla && u.sigla !== minha) mapa.set(u.sigla, u); });
           E.equipeComercial = [...mapa.values()];
@@ -2544,7 +2544,7 @@
   function telaGestao() {
     const nivel = nivelDe(E.perfil), reg = E.perfil.regiao || "";
     const todasU = E.equipeComercial || [];
-    const execsU = todasU.filter(u => u.tipo === "executivo"), repsU = todasU.filter(u => u.tipo !== "executivo");
+    const execsU = todasU.filter(ehCarteira), repsU = todasU.filter(u => !ehCarteira(u));
     if (!E.f.gestaoAba || (E.f.gestaoAba === "exec" && !execsU.length) || (E.f.gestaoAba === "rep" && !repsU.length)) E.f.gestaoAba = execsU.length ? "exec" : "rep";
     const aba = E.f.gestaoAba;
     const regioesVis = [...new Set(todasU.map(u => u.regiao).filter(Boolean))].sort();
@@ -2565,8 +2565,8 @@
     const explica = nivel === "Gerente geral" ? "Visão de todas as regionais."
       : nivel === "Gerente" || nivel === "Coordenador" ? `Regional ${esc(reg || "não definida")}: quem responde a você e as unidades de representantes da regional.`
       : "Unidades de representantes que você acompanha.";
-    const nome = (u) => u.tipo === "executivo" ? (u.exec_nome || String(u.nome || u.sigla).replace(/^Carteira de /, "")) : (u.nome || "Unidade " + u.sigla);
-    const sub = (x) => x.u.tipo === "executivo"
+    const nome = (u) => ehCarteira(u) ? (u.exec_nome || String(u.nome || u.sigla).replace(/^Carteira de /, "")) : (u.nome || "Unidade " + u.sigla);
+    const sub = (x) => ehCarteira(x.u)
       ? `${esc(rotuloNivel(x.u.exec_nivel || "Executivo"))}${x.u.exec_gestor && !x.direto ? " · responde a " + esc(primeiroNome(x.u.exec_gestor)) : ""} · ${esc(x.u.cidade_uf || "")}${nivel === "Gerente geral" && x.u.regiao ? " · " + esc(x.u.regiao) : ""}`
       : `${esc([x.u.dono_nome, x.u.cidade_uf, nivel === "Gerente geral" || x.u.regiao !== reg ? x.u.regiao : ""].filter(Boolean).join(" · "))}`;
     return `
@@ -3337,9 +3337,14 @@
   // Hierarquia comercial: o valor "Gerente" é o gerente regional (o banco guarda "Gerente").
   const NIVEIS = ["Executivo", "Coordenador", "Gerente", "Gerente geral"];
   const rotuloNivel = (n) => n === "Gerente" ? "Gerente regional" : (n || "Executivo");
+  // Nível que aparece no Gerenciar: representante ou um dos níveis da equipe comercial.
+  const NIVEIS_CADASTRO = ["Representante", ...NIVEIS];
+  const nivelCadastro = (p) => (p.cargo || "Representante") === "Executivo" ? nivelDe(p) : "Representante";
+  // Carteira de alguém da equipe comercial: a carteira de executivo ou a unidade de um representante que virou executivo/gerente.
+  const ehCarteira = (u) => !!u && (u.tipo === "executivo" || !!u.exec_nome);
   const nivelDe = (p) => (p && p.nivel) || "Executivo";
   // A quem cada nível pode responder.
-  const ACIMA = { Executivo: ["Coordenador", "Gerente"], Coordenador: ["Gerente"], Gerente: ["Gerente geral"], "Gerente geral": [] };
+  const ACIMA = { Representante: [], Executivo: ["Coordenador", "Gerente"], Coordenador: ["Gerente"], Gerente: ["Gerente geral"], "Gerente geral": [] };
   const execs = () => (E.perfis || []).filter(p => p.cargo === "Executivo" && p.situacao === "aprovado");
   // Cadeia de quem a pessoa responde (direto e acima), sem repetir (protege de ciclos).
   function cadeiaGestores(uid, mapa) {
@@ -3353,41 +3358,54 @@
     const acima = ACIMA[nivel] || [];
     return execs().filter(x => x.id !== p.id && acima.includes(nivelDe(x)) && !cadeiaGestores(x.id).includes(p.id));
   }
+  // nivel: "Representante" ou um dos NIVEIS. Mudar para/de representante troca o cargo da pessoa.
   async function salvarEquipeComercial(p, nivel, gestorUid) {
+    const vaiSerRep = nivel === "Representante";
     const mapa = Object.fromEntries(execs().map(x => [x.id, { ...x }]));
-    const g = gestorUid ? mapa[gestorUid] : null;
-    mapa[p.id] = { ...(mapa[p.id] || p), nivel, gestor_uid: g ? g.id : null, gestor_nome: g ? g.nome : null };
-    // Cada carteira de executivo guarda quem a acompanha (as regras do banco usam isso para liberar a consulta).
+    if (vaiSerRep) {
+      const subs = execs().filter(x => x.id !== p.id && x.gestor_uid === p.id);
+      if (subs.length) { const v = subs.length > 1 ? "respondem" : "responde"; throw new Error(`Antes de virar representante, mude a quem ${listaE(subs.map(x => primeiroNome(x.nome)))} ${v}: hoje ${v} a ${primeiroNome(p.nome)}.`); }
+      delete mapa[p.id];
+    } else {
+      const g = gestorUid ? mapa[gestorUid] : null;
+      mapa[p.id] = { ...(mapa[p.id] || p), cargo: "Executivo", nivel, gestor_uid: g ? g.id : null, gestor_nome: g ? g.nome : null };
+    }
+    // Quem só acompanha por vínculo (executivos ligados a uma unidade de representante) continua na lista.
+    const soVinculo = (uid) => { const q = mapa[uid]; return !!q && nivelDe(q) === "Executivo"; };
     const unidades = [];
-    Object.values(mapa).forEach(x => {
-      const sigla = x.siglaPrincipal; if (!sigla) return;
-      const u = E.unidades.find(y => y.sigla === sigla); if (!u || u.tipo !== "executivo") return;
-      const gestores = cadeiaGestores(x.id, mapa);
-      const info = { gestores, exec_nome: x.nome, exec_nivel: nivelDe(x), exec_gestor: x.gestor_nome || null };
-      // Só a carteira da própria pessoa muda de nível; as outras mantêm o que já tinham.
-      if (JSON.stringify(u.gestores || []) !== JSON.stringify(gestores) || u.exec_nome !== info.exec_nome || u.exec_nivel !== info.exec_nivel || (u.exec_gestor || null) !== info.exec_gestor) unidades.push({ sigla, ...info });
-    });
+    const junta = (sigla, gestores, info) => {
+      const u = E.unidades.find(y => y.sigla === sigla); if (!u) return;
+      const final = u.tipo === "executivo" ? gestores : [...new Set([...gestores, ...(u.gestores || []).filter(soVinculo)])];
+      if (final.length > MAX_GESTORES) throw new Error(`${u.nome || "A unidade " + sigla} ficaria com mais de ${MAX_GESTORES} pessoas acompanhando. Tire algum vínculo antes.`);
+      if (JSON.stringify(u.gestores || []) !== JSON.stringify(final) || (u.exec_nome || null) !== info.exec_nome || (u.exec_nivel || null) !== info.exec_nivel || (u.exec_gestor || null) !== info.exec_gestor) unidades.push({ sigla, gestores: final, ...info });
+    };
+    // Cada carteira guarda quem a acompanha (as regras do banco usam isso para liberar a consulta).
+    Object.values(mapa).forEach(x => { if (x.siglaPrincipal) junta(x.siglaPrincipal, cadeiaGestores(x.id, mapa), { exec_nome: x.nome, exec_nivel: nivelDe(x), exec_gestor: x.gestor_nome || null }); });
+    // Virou representante: a unidade dele deixa de ser carteira (fica só com os vínculos).
+    if (vaiSerRep && p.siglaPrincipal) junta(p.siglaPrincipal, [], { exec_nome: null, exec_nivel: null, exec_gestor: null });
     // Regional da pessoa: a da carteira dela (gerente geral não tem regional: vê todas).
     const cart = E.unidades.find(y => y.sigla === p.siglaPrincipal) || {};
-    const regiao = nivel === "Gerente geral" ? null : (cart.regiao || null);
-    await API.salvarEquipeComercial(p.id, { nivel, regiao, gestor_uid: mapa[p.id].gestor_uid, gestor_nome: mapa[p.id].gestor_nome }, unidades);
+    const dados = vaiSerRep
+      ? { cargo: "Representante", nivel: "Executivo", regiao: null, gestor_uid: null, gestor_nome: null }
+      : { cargo: "Executivo", nivel, regiao: nivel === "Gerente geral" ? null : (cart.regiao || null), gestor_uid: mapa[p.id].gestor_uid, gestor_nome: mapa[p.id].gestor_nome };
+    await API.salvarEquipeComercial(p.id, dados, unidades);
   }
   function blocoEquipeComercial(p) {
-    if (p.cargo !== "Executivo") return "";
-    const nivel = nivelDe(p), ops = opcoesGestor(p, nivel);
+    if (!["Executivo", "Representante"].includes(p.cargo || "Representante") || p.situacao !== "aprovado") return "";
+    const nivel = nivelCadastro(p), ops = opcoesGestor(p, nivel);
     const subordinados = execs().filter(x => cadeiaGestores(x.id).includes(p.id));
     const cart = E.unidades.find(y => y.sigla === p.siglaPrincipal) || {};
     const regFalta = ["Gerente", "Coordenador"].includes(nivel) && !p.regiao;
     return `<section class="equipe-comercial"><h3>Equipe comercial</h3>
-      <p class="sub">Só consulta, de cima para baixo: o <b>gerente geral</b> vê tudo; o <b>gerente regional</b> e o <b>coordenador</b> veem quem responde a eles e as unidades de representantes da regional; o <b>executivo</b> vê as unidades de representantes ligadas a ele.</p>
+      <p class="sub">Só consulta, de cima para baixo: o <b>gerente geral</b> vê tudo; o <b>gerente regional</b> e o <b>coordenador</b> veem quem responde a eles e as unidades de representantes da regional; o <b>executivo</b> vê as unidades de representantes ligadas a ele; o <b>representante</b> vê só a própria base.</p>
       <div class="grade-2">
-        <div class="campo"><label for="g-nivel">Nível</label><select id="g-nivel">${NIVEIS.map(n => `<option value="${esc(n)}"${n === nivel ? " selected" : ""}>${esc(rotuloNivel(n))}</option>`).join("")}</select></div>
-        <div class="campo"><label for="g-gestor">Responde a</label><select id="g-gestor"><option value="">Ninguém</option>${ops.map(x => `<option value="${esc(x.id)}"${p.gestor_uid === x.id ? " selected" : ""}>${esc(x.nome)} (${esc(rotuloNivel(nivelDe(x)))})</option>`).join("")}</select></div>
+        <div class="campo"><label for="g-nivel">Nível</label><select id="g-nivel">${NIVEIS_CADASTRO.map(n => `<option value="${esc(n)}"${n === nivel ? " selected" : ""}>${esc(rotuloNivel(n))}</option>`).join("")}</select></div>
+        <div class="campo"><label for="g-gestor">Responde a</label><select id="g-gestor"${["Representante", "Gerente geral"].includes(nivel) ? " disabled" : ""}><option value="">Ninguém</option>${ops.map(x => `<option value="${esc(x.id)}"${p.gestor_uid === x.id ? " selected" : ""}>${esc(x.nome)} (${esc(rotuloNivel(nivelDe(x)))})</option>`).join("")}</select></div>
       </div>
-      <p class="sub">Regional: <b>${esc(nivel === "Gerente geral" ? "todas" : (cart.regiao || "sem regional"))}</b>${nivel === "Gerente geral" ? "" : " (a da carteira da pessoa)"}.${regFalta ? ` <span style="color:var(--danger)">Clique em Salvar para a regional valer na consulta.</span>` : ""}</p>
+      <p class="sub">${nivel === "Representante" ? `Unidade: <b>${esc(cart.nome || p.siglaPrincipal || "")}</b>${cart.regiao ? " · " + esc(cart.regiao) : ""}.` : `Regional: <b>${esc(nivel === "Gerente geral" ? "todas" : (cart.regiao || "sem regional"))}</b>${nivel === "Gerente geral" ? "" : " (a da carteira ou unidade da pessoa)"}.`}${regFalta ? ` <span style="color:var(--danger)">Clique em Salvar para a regional valer na consulta.</span>` : ""}</p>
       ${subordinados.length ? `<p class="sub">Acompanha hoje: ${esc(listaE(subordinados.map(x => primeiroNome(x.nome))))}.</p>` : ""}
       <div class="erro-form" id="g-erro" hidden></div>
-      <button type="button" class="btn" id="g-salvar">Salvar equipe comercial</button></section>
+      <button type="button" class="btn" id="g-salvar">Salvar nível</button></section>
       ${blocoVinculos(p)}`;
   }
   // Executivo: unidades de representantes que ele acompanha (só consulta). Fica na lista "gestores" de cada unidade.
@@ -3396,7 +3414,7 @@
     if (p.cargo !== "Executivo" || nivelDe(p) !== "Executivo") return "";
     const reg = (E.unidades.find(y => y.sigla === p.siglaPrincipal) || {}).regiao || "";
     const ligado = (u) => (u.gestores || []).includes(p.id);
-    const reps = E.unidades.filter(u => u.tipo !== "executivo" && u.sigla).sort((a, b) => String(a.nome || a.sigla).localeCompare(String(b.nome || b.sigla)));
+    const reps = E.unidades.filter(u => u.tipo !== "executivo" && u.sigla && u.sigla !== p.siglaPrincipal).sort((a, b) => String(a.nome || a.sigla).localeCompare(String(b.nome || b.sigla)));
     const daRegiao = reps.filter(u => u.regiao === reg || ligado(u)), outras = reps.filter(u => !(u.regiao === reg || ligado(u)));
     const item = (u) => `<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid rgba(11,43,102,.08);cursor:pointer">
       <input type="checkbox" data-vinculo="${esc(u.sigla)}"${ligado(u) ? " checked" : ""} style="margin-top:3px;width:18px;height:18px;flex:none">
@@ -3438,6 +3456,7 @@
       if (nv) {
         const gs = j.querySelector("#g-gestor");
         nv.addEventListener("change", () => {
+          gs.disabled = nv.value === "Representante" || nv.value === "Gerente geral";
           const atual = gs.value, ops = opcoesGestor(p, nv.value);
           gs.innerHTML = `<option value="">Ninguém</option>${ops.map(x => `<option value="${esc(x.id)}"${atual === x.id ? " selected" : ""}>${esc(x.nome)} (${esc(rotuloNivel(nivelDe(x)))})</option>`).join("")}`;
         });
