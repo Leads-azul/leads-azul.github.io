@@ -1405,7 +1405,7 @@
         <span class="meta">
           ${l.cnpj ? esc(l.cnpj) + "<br>" : ""}
           ${l.contato ? esc(l.contato) + "<br>" : ""}
-          ${esc([l.cidade_uf, ehTime() ? "Unidade " + l.sigla : l.segmento].filter(Boolean).join(" · "))}
+          ${esc([l.cidade_uf, ehTime() ? rotuloLongo(l.sigla) : l.segmento].filter(Boolean).join(" · "))}
         </span>
         <span class="rodape">
           ${etiquetasAgenda(l)}
@@ -3220,14 +3220,14 @@
   // ------------------------------------------------------------------
   function telaLeadsTime() {
     const lista = filtrarLeads(E.leads);
-    const lojas = [...new Set(E.leads.map(l => l.sigla))].sort();
+    const lojas = [...new Set(E.leads.map(l => l.sigla))].sort((a, b) => rotulo(a).localeCompare(rotulo(b)));
     return `
       <div class="topo"><div><p class="sobrelinha">${sobre()}</p><h1>Leads</h1><p>${E.leads.length} leads enviados para ${lojas.length} unidade(s).</p></div>
         <div class="acoes"><button class="btn" data-acao="atualizar">Atualizar</button><button class="btn" data-acao="exportar">Exportar Excel</button></div></div>
       <div class="filtros">
         <div class="campo busca"><label for="f-busca">Buscar</label><input id="f-busca" type="search" data-filtro="busca" value="${esc(E.f.busca)}" placeholder="Empresa, CNPJ, contato ou telefone"></div>
         <div class="campo"><label for="f-reg">Região</label><select id="f-reg" data-filtro="regiao">${opcoes(regioesVisiveis(), E.f.regiao, "Todas")}</select></div>
-        <div class="campo"><label for="f-loja">Unidade</label><select id="f-loja" data-filtro="loja">${opcoes(lojas, E.f.loja, "Todas")}</select></div>
+        <div class="campo"><label for="f-loja">Unidade</label><select id="f-loja" data-filtro="loja"><option value="">Todas</option>${lojas.map(sg => `<option value="${esc(sg)}"${sg === E.f.loja ? " selected" : ""}>${esc(rotuloLongo(sg))}</option>`).join("")}</select></div>
         <div class="campo"><label for="f-status">Status</label><select id="f-status" data-filtro="status">${opcoes(NOMES_STATUS, E.f.status, "Todos")}</select></div>
         ${seletorVista()}
       </div>
@@ -3238,7 +3238,7 @@
     if (!window.XLSX) { aviso("A exportação não carregou. Recarregue a página e tente de novo.", true); return; }
     const linhas = filtrarLeads(E.leads).map(l => {
       const p = pedidoDe(l);
-      return { "Pedido": l.solicitacao_id, "Unidade": l.sigla, "Região": p.regiao || "", "Representante": p.solicitante_nome || "", "Empresa": l.empresa, "CNPJ": l.cnpj || "", "CNPJ do embarque": l.cnpj_embarque || "", "Razão social do embarque": l.razao_embarque || "",
+      return { "Pedido": p.id ? nomePedido(p) : l.solicitacao_id, "Unidade": rotuloLongo(l.sigla), "Código do pedido": l.solicitacao_id, "Região": p.regiao || "", "Representante": p.solicitante_nome || "", "Empresa": l.empresa, "CNPJ": l.cnpj || "", "CNPJ do embarque": l.cnpj_embarque || "", "Razão social do embarque": l.razao_embarque || "",
         "Nome fantasia": l.fantasia || "", "Segmento": l.segmento || "", "Cidade/UF": l.cidade_uf || "", "Contato": l.contato || "", "Telefone": foneTxt(l.telefone), "E-mail": API.limparEmail(l.email),
         "Todos os telefones": telefonesDe(l).filter(t => !t.errado).map(t => foneTxt(t.n)).join("; "),
         "Contatos que funcionam": [...marcas(l).ok].map(c => /^\d+$/.test(c) ? foneTxt(c) : c).join("; "),
