@@ -2616,7 +2616,7 @@
       chips.innerHTML = escolhidos.map((s, i) => `<span class="chip">${esc(s)}<button type="button" aria-label="Tirar ${esc(s)}" data-tirar="${i}">×</button></span>`).join("");
       chips.querySelectorAll("[data-tirar]").forEach(b => b.onclick = () => { escolhidos.splice(Number(b.dataset.tirar), 1); desenharChips(); if (aberta) filtrar(); });
       entrada.disabled = escolhidos.length >= 3;
-      entrada.placeholder = escolhidos.length >= 3 ? "Limite de 3 segmentos" : "Toque para escolher ou digite para buscar";
+      entrada.placeholder = escolhidos.length >= 3 ? "Limite de 3 segmentos" : "Escolha na lista ou busque";
       if (escolhidos.length >= 3) fecharLista();
     };
     const escolher = (sg) => { if (escolhidos.length >= 3 || escolhidos.includes(sg)) return; escolhidos.push(sg); entrada.value = ""; desenharChips(); if (escolhidos.length < 3) filtrar(); avisar(); };

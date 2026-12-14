@@ -278,9 +278,13 @@
       // que ninguém edita nem apaga. A data e a hora vêm do servidor do Google.
       async aceitarDados(versao) {
         const ref = db.doc("perfis/" + auth.currentUser.uid);
+        // Cadastro refeito com o mesmo login: o registro do aceite desta versão já existe (ninguém edita nem apaga).
+        // Nesse caso só o perfil é atualizado; o registro antigo continua como histórico.
+        const registro = ref.collection("aceites").doc(versao);
+        const jaTem = await registro.get().then(s => s.exists).catch(() => false);
         const lote = db.batch();
         lote.update(ref, { aceite_dados_versao: versao, aceite_dados_em: TS() });
-        lote.set(ref.collection("aceites").doc(versao), { versao, em: TS() });
+        if (!jaTem) lote.set(registro, { versao, em: TS() });
         await lote.commit();
       },
 
