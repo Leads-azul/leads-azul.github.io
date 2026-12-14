@@ -536,11 +536,27 @@
     if (!ehTime()) {
       E.carteiras = await API.carteiras();
       if (!E.segmentosRegiao) E.segmentosRegiao = await API.segmentosRegiao();
-      // Coordenador e gerente: carteiras de quem responde a ele (só consulta).
+      // Hierarquia comercial (só consulta):
+      // gerente geral vê tudo; gerente e coordenador veem a equipe deles e as unidades de representantes da regional;
+      // executivo vê as unidades de representantes que o administrador ligou a ele.
       if (ehExec()) {
         try {
-          E.equipeComercial = (await API.equipeComercial()).filter(u => u.sigla !== (E.perfil.siglaPrincipal || ""));
-          E.pedidosEquipe = E.equipeComercial.length ? await API.pedidos(E.equipeComercial.map(u => u.sigla)) : [];
+          const nivel = nivelDe(E.perfil), minha = E.perfil.siglaPrincipal || "", reg = E.perfil.regiao || "";
+          const regional = ["Gerente", "Coordenador"].includes(nivel) && !!reg;
+          const ligadas = await API.equipeComercial();
+          const todas = (nivel === "Gerente geral" || regional) ? await API.unidades() : [];
+          const extras = nivel === "Gerente geral" ? todas : todas.filter(u => u.regiao === reg && u.tipo !== "executivo");
+          const mapa = new Map();
+          [...ligadas, ...extras].forEach(u => { if (u && u.sigla && u.sigla !== minha) mapa.set(u.sigla, u); });
+          E.equipeComercial = [...mapa.values()];
+          let ps = [];
+          if (nivel === "Gerente geral") ps = await API.pedidos();
+          else if (E.equipeComercial.length) {
+            const porRegiao = regional ? await API.pedidos(null, [reg]) : [];
+            const fora = E.equipeComercial.filter(u => !regional || u.regiao !== reg).map(u => u.sigla);
+            ps = porRegiao.concat(fora.length ? await API.pedidos(fora) : []);
+          }
+          E.pedidosEquipe = ps.filter(p => mapa.has(p.sigla)).sort((a, b) => String(b.criada_em).localeCompare(String(a.criada_em)));
         } catch (e) { E.equipeComercial = []; E.pedidosEquipe = []; E.erroEquipe = API.traduzir(e); }
         E.leadsEquipe = API.leadsDe(E.pedidosEquipe);
       }
@@ -1162,7 +1178,7 @@
             ${itens.map(([id, nome, c, curto]) => `<button data-tela="${id}"${E.tela === id ? ' aria-current="page"' : ""}><span class="nav-icone" aria-hidden="true">${ICONES_NAV[id] || ""}</span><span class="nav-longo">${nome}</span><span class="nav-curto" aria-hidden="true">${curto || nome}</span>${c ? `<span class="contador">${c}</span>` : ""}</button>`).join("")}
           </nav>
           <div class="quem">
-            <div><div class="nome">${esc(E.perfil.nome)}</div><div class="papel">${time ? (ehAdmin() ? "Administrador · " : "Time de ") + esc(TIME) : `${E.perfil.cargo === "Executivo" ? nivelDe(E.perfil) + " · " : unidadesDono().length ? "Dono · " : ""}${n > 1 ? `${n} unidades` : esc(unidade() ? rotuloLongo(unidade().sigla) : "")}`}</div></div>
+            <div><div class="nome">${esc(E.perfil.nome)}</div><div class="papel">${time ? (ehAdmin() ? "Administrador · " : "Time de ") + esc(TIME) : `${E.perfil.cargo === "Executivo" ? rotuloNivel(nivelDe(E.perfil)) + " · " : unidadesDono().length ? "Dono · " : ""}${n > 1 ? `${n} unidades` : esc(unidade() ? rotuloLongo(unidade().sigla) : "")}`}</div></div>
             <button class="link-btn" id="b-sair">Sair da conta</button>
           </div>
         </aside>
@@ -1284,8 +1300,8 @@
       } catch (e) { aviso(API.traduzir(e), true); }
     },
     puxar: (b) => { const p = E.pedidos.find(x => x.id === b.dataset.id);
-      seConfirmar({ titulo: `Puxar o pedido ${p.id} para você?`, texto: `${esc(p.cidade_uf || "")} · ${esc(p.regiao || "")}. Você passa a ser o responsável e o representante vê o seu nome.`, botao: "Puxar para mim" },
-        () => API.atualizarPedido(p.id, euComoResponsavel()), `Pedido ${p.id} é seu agora.`); },
+      seConfirmar({ titulo: `Puxar o ${pedidoMin(p)} de ${rotulo(p.sigla)} para você?`, texto: `${esc(p.cidade_uf || "")} · ${esc(p.regiao || "")}. Você passa a ser o responsável e o representante vê o seu nome.`, botao: "Puxar para mim" },
+        () => API.atualizarPedido(p.id, euComoResponsavel()), `${nomePedido(p)} de ${rotulo(p.sigla)} é seu agora.`); },
     carteiras: () => janelaCarteiras(),
     novoPedido: () => janelaNovoPedido(),
     atualizar: async (b) => { await ocupado(b, recarregar); aviso("Dados atualizados."); },
@@ -1399,7 +1415,7 @@
           ${parado(l) ? `<span class="etiqueta alerta">Parado há ${dias(l.atualizado_em)} dias</span>` : ""}
           ${l.status === "Sem interesse" && l.motivo ? `<span class="etiqueta">${esc(motivoDe(l))}</span>` : ""}
           ${l.volume && QUALI.has(l.status) ? `<span class="etiqueta">${esc(l.volume)}</span>` : ""}
-          ${ehTime() && p.id ? `<span class="etiqueta">${esc(p.id)}</span>` : ""}
+          ${ehTime() && p.id ? `<span class="etiqueta">${esc(nomePedido(p))}</span>` : ""}
         </span>
       </div>`;
   }
@@ -1732,7 +1748,7 @@
     const prazos = [["Não", ""], ["Em 1 mês", somaDias(30)], ["Em 3 meses", somaDias(90)], ["Em 6 meses", somaDias(180)]];
 
     abrir(`
-      <div class="janela-topo"><div><h2>${esc(l.empresa)}</h2><p>${l.fantasia && norm(l.fantasia) !== norm(l.empresa) ? `Nome fantasia: ${esc(l.fantasia)} · ` : ""}${esc(rotuloLongo(l.sigla))}${p.id ? (ehTime() ? `, pedido ${esc(p.id)} de ${data(p.criada_em)}` : `, pedido de ${data(p.criada_em)}`) : ""}</p></div><button class="fechar" data-fechar aria-label="Fechar">×</button></div>
+      <div class="janela-topo"><div><h2>${esc(l.empresa)}</h2><p>${l.fantasia && norm(l.fantasia) !== norm(l.empresa) ? `Nome fantasia: ${esc(l.fantasia)} · ` : ""}${esc(rotuloLongo(l.sigla))}${p.id ? `, ${esc(pedidoMin(p))} de ${data(p.criada_em)}` : ""}</p></div><button class="fechar" data-fechar aria-label="Fechar">×</button></div>
       <div class="janela-corpo">
         ${completo ? ficha.dados : `<dl class="dados">
           ${[["CNPJ", l.cnpj], ["Segmento", l.segmento], ["Cidade/UF", l.cidade_uf], ["Contato", l.contato], ["Telefone", tel ? foneTxt(tel) : l.telefone], ["E-mail", email || l.email]]
@@ -2398,6 +2414,19 @@
         ${E.vista === "kanban" ? quadro(lista) : tabelaLeads(lista)}` : ""}`;
   }
 
+  // Número do pedido: 1º, 2º, 3º... de cada carteira ou unidade, pela data do pedido (pedidos não são apagados).
+  // O código interno (p.id) continua valendo na busca e aparece pequeno na janela do pedido.
+  function numPedido(p) {
+    if (!p || !p.id) return "";
+    const vistos = new Set(), todos = [...(E.pedidos || []), ...(E.pedidosEquipe || [])].filter(x => !vistos.has(x.id) && vistos.add(x.id));
+    const lista = todos.filter(x => x.sigla === p.sigla)
+      .sort((a, b) => String(a.criada_em || "").localeCompare(String(b.criada_em || "")) || String(a.id).localeCompare(String(b.id)));
+    const i = lista.findIndex(x => x.id === p.id);
+    return i >= 0 ? i + 1 : "";
+  }
+  const nomePedido = (p) => { const n = numPedido(p); return n ? `Pedido nº ${n}` : "Pedido"; };
+  const pedidoMin = (p) => nomePedido(p).replace("Pedido", "pedido");
+
   function contagem(p) {
     const ls = E.leads.filter(l => l.solicitacao_id === p.id);
     return ls.length ? `${ls.filter(final).length} de ${ls.length}` : "–";
@@ -2414,9 +2443,9 @@
       ${barraUnidades()}
       ${quemCuida(ps)}
       ${ps.length ? `<div class="tabela-wrap"><table>
-        <thead><tr><th>Data</th><th>Pedido por</th><th>Previsão</th><th>Segmentos</th><th>Cidades</th><th>Empresas indicadas</th><th>Situação</th><th>Leads trabalhados</th></tr></thead>
+        <thead><tr><th>Pedido</th><th>Data</th><th>Pedido por</th><th>Previsão</th><th>Segmentos</th><th>Cidades</th><th>Empresas indicadas</th><th>Situação</th><th>Leads trabalhados</th></tr></thead>
         <tbody>${ps.map(p => `<tr>
-          <td>${data(p.criada_em)}</td><td>${esc(p.solicitante === E.perfil.id ? "Você" : primeiroNome(p.solicitante_nome) || "–")}</td><td>${data(p.previsao)}</td><td>${esc(segmentosDe(p))}</td><td>${esc(cidadesDe(p) || "–")}</td><td class="sec" style="white-space:pre-line">${esc(p.empresas || "")}</td>
+          <td><b>Nº ${esc(numPedido(p))}</b></td><td>${data(p.criada_em)}</td><td>${esc(p.solicitante === E.perfil.id ? "Você" : primeiroNome(p.solicitante_nome) || "–")}</td><td>${data(p.previsao)}</td><td>${esc(segmentosDe(p))}</td><td>${esc(cidadesDe(p) || "–")}</td><td class="sec" style="white-space:pre-line">${esc(p.empresas || "")}</td>
           <td>${chipSituacao(p.situacao)}${donoPedido(p) && !donoPedido(p).porRegiao ? `<div class="sec">com ${esc(primeiroNome(donoPedido(p).nome))}</div>` : ""}${p.observacao_time ? `<div class="sec">${esc(p.observacao_time)}</div>` : ""}</td><td>${contagem(p)}</td></tr>`).join("")}</tbody>
       </table></div>` : `<div class="vazio"><h2>Nenhum pedido ainda</h2><p>O primeiro pedido desta unidade aparece aqui com a situação de cada etapa.</p></div>`}`;
   }
@@ -2509,9 +2538,19 @@
         <p class="sub">Quem criar o acesso sozinho pela tela de entrada aparece em <b>Aguardando você</b>.</p></section>`;
   }
 
-  // ---- Minha equipe do coordenador ou gerente: carteiras de quem responde a ele, só consulta ----
+  // ---- Minha equipe (hierarquia comercial): só consulta ----
+  // Gerente geral: tudo. Gerente regional e coordenador: quem responde a eles + unidades de representantes da regional.
+  // Executivo: unidades de representantes ligadas a ele.
   function telaGestao() {
-    const us = (E.equipeComercial || []).slice().sort((a, b) => String(a.exec_nome || a.nome).localeCompare(String(b.exec_nome || b.nome)));
+    const nivel = nivelDe(E.perfil), reg = E.perfil.regiao || "";
+    const todasU = E.equipeComercial || [];
+    const execsU = todasU.filter(u => u.tipo === "executivo"), repsU = todasU.filter(u => u.tipo !== "executivo");
+    if (!E.f.gestaoAba || (E.f.gestaoAba === "exec" && !execsU.length) || (E.f.gestaoAba === "rep" && !repsU.length)) E.f.gestaoAba = execsU.length ? "exec" : "rep";
+    const aba = E.f.gestaoAba;
+    const regioesVis = [...new Set(todasU.map(u => u.regiao).filter(Boolean))].sort();
+    const fReg = nivel === "Gerente geral" ? (E.f.gestaoRegiao || "") : "";
+    const us = (aba === "exec" ? execsU : repsU).filter(u => !fReg || u.regiao === fReg)
+      .slice().sort((a, b) => String(a.exec_nome || a.nome || a.sigla).localeCompare(String(b.exec_nome || b.nome || b.sigla)));
     const hoje = hojeISO();
     const linhas = us.map(u => {
       const ps = (E.pedidosEquipe || []).filter(p => p.sigla === u.sigla);
@@ -2523,30 +2562,44 @@
         direto: !u.exec_gestor || u.exec_gestor === E.perfil.nome };
     });
     const soma = (k) => linhas.reduce((t, x) => t + x[k], 0);
+    const explica = nivel === "Gerente geral" ? "Visão de todas as regionais."
+      : nivel === "Gerente" || nivel === "Coordenador" ? `Regional ${esc(reg || "não definida")}: quem responde a você e as unidades de representantes da regional.`
+      : "Unidades de representantes que você acompanha.";
+    const nome = (u) => u.tipo === "executivo" ? (u.exec_nome || String(u.nome || u.sigla).replace(/^Carteira de /, "")) : (u.nome || "Unidade " + u.sigla);
+    const sub = (x) => x.u.tipo === "executivo"
+      ? `${esc(rotuloNivel(x.u.exec_nivel || "Executivo"))}${x.u.exec_gestor && !x.direto ? " · responde a " + esc(primeiroNome(x.u.exec_gestor)) : ""} · ${esc(x.u.cidade_uf || "")}${nivel === "Gerente geral" && x.u.regiao ? " · " + esc(x.u.regiao) : ""}`
+      : `${esc([x.u.dono_nome, x.u.cidade_uf, nivel === "Gerente geral" || x.u.regiao !== reg ? x.u.regiao : ""].filter(Boolean).join(" · "))}`;
     return `
-      <div class="topo"><div><p class="sobrelinha">${sobre()}</p><h1>Minha equipe</h1><p>Carteiras de quem responde a você. Aqui é só consulta: quem trabalha os leads é cada executivo.</p></div>
+      <div class="topo"><div><p class="sobrelinha">${sobre()}</p><h1>Minha equipe</h1><p>${explica} Aqui é só consulta: quem trabalha os leads é cada executivo ou representante.</p></div>
         <div class="acoes"><button class="btn" data-acao="atualizar">Atualizar</button></div></div>
       ${E.erroEquipe ? `<div class="erro-form">${esc(E.erroEquipe)}</div>` : ""}
+      ${(nivel === "Gerente" || nivel === "Coordenador") && !reg ? `<div class="erro-form">Sua regional ainda não foi definida. Peça ao time de ${esc(TIME)} para salvar o seu nível de novo em Cadastros.</div>` : ""}
+      <div class="filtros" style="align-items:flex-end">
+        ${execsU.length && repsU.length ? `<div class="pilulas" role="group" aria-label="O que ver">
+          <button data-pilula="gestaoAba" data-valor="exec" aria-pressed="${aba === "exec"}">${nivel === "Gerente geral" ? "Gerentes, coordenadores e executivos" : "Minha equipe comercial"} (${execsU.length})</button>
+          <button data-pilula="gestaoAba" data-valor="rep" aria-pressed="${aba === "rep"}">Representantes (${repsU.length})</button></div>` : ""}
+        ${nivel === "Gerente geral" && regioesVis.length > 1 ? `<div class="campo"><label for="f-greg">Regional</label><select id="f-greg" data-filtro="gestaoRegiao">${opcoes(regioesVis, fReg, "Todas")}</select></div>` : ""}
+      </div>
       <div class="indicadores">
-        <div class="indicador">${icone("leads")}<div class="valor">${linhas.length}</div><div class="rotulo">Executivos acompanhados</div></div>
+        <div class="indicador">${icone("leads")}<div class="valor">${linhas.length}</div><div class="rotulo">${aba === "exec" ? "Carteiras acompanhadas" : "Unidades de representantes"}</div></div>
         <div class="indicador${soma("par") ? " atencao" : ""}">${icone("alerta")}<div class="valor">${soma("par")}</div><div class="rotulo">Leads parados em Novo ou Prospecção há mais de ${PRAZO} dias</div></div>
         <div class="indicador${soma("atras") ? " atencao" : ""}">${icone("retorno")}<div class="valor">${soma("atras")}</div><div class="rotulo">Retornos atrasados</div></div>
         <div class="indicador">${icone("fechado")}<div class="valor">${soma("emb")}</div><div class="rotulo">Embarques iniciados</div></div>
       </div>
-      <section class="bloco" style="padding:0;overflow:hidden"><h2 style="padding:18px 20px 0">Por executivo</h2>
+      ${linhas.length ? `<section class="bloco" style="padding:0;overflow:hidden"><h2 style="padding:18px 20px 0">${aba === "exec" ? "Por carteira" : "Por unidade"}</h2>
         <div class="tabela-wrap" style="border:0;border-radius:0"><table>
-          <thead><tr><th>Executivo</th><th>Pedido atual</th><th>Parados</th><th>Retornos atrasados</th><th>Embarques</th><th></th></tr></thead>
-          <tbody>${linhas.map(x => `<tr><td><b>${esc(x.u.exec_nome || x.u.nome || x.u.sigla)}</b><div class="sec">${esc(x.u.exec_nivel || "Executivo")}${x.u.exec_gestor && !x.direto ? " · responde a " + esc(primeiroNome(x.u.exec_gestor)) : ""} · ${esc(x.u.cidade_uf || "")}</div></td>
-            <td>${x.atual ? `${x.trab} de ${x.base} trabalhados<div class="sec">${esc(situacaoTexto(x.atual.situacao))} · ${data(x.atual.criada_em)}</div>` : `<span class="sec">Nenhum pedido ainda</span>`}</td>
+          <thead><tr><th>${aba === "exec" ? "Pessoa" : "Unidade"}</th><th>Pedido atual</th><th>Parados</th><th>Retornos atrasados</th><th>Embarques</th><th></th></tr></thead>
+          <tbody>${linhas.map(x => `<tr><td><b>${esc(nome(x.u))}</b><div class="sec">${sub(x)}</div></td>
+            <td>${x.atual ? `${esc(nomePedido(x.atual))}: ${x.trab} de ${x.base} trabalhados<div class="sec">${esc(situacaoTexto(x.atual.situacao))} · ${data(x.atual.criada_em)}</div>` : `<span class="sec">Nenhum pedido ainda</span>`}</td>
             <td${x.par ? ' style="color:var(--danger);font-weight:600"' : ""}>${x.par}</td><td${x.atras ? ' style="color:var(--danger);font-weight:600"' : ""}>${x.atras}</td><td>${x.emb}</td>
             <td><button class="btn btn-p" data-acao="verCarteira" data-sigla="${esc(x.u.sigla)}"${x.total ? "" : " disabled"}>Ver leads</button></td></tr>`).join("")}</tbody></table></div>
-      </section>`;
+      </section>` : `<div class="vazio"><h2>Nada por aqui ainda</h2><p>${aba === "rep" && nivel === "Executivo" ? "Peça ao time de " + esc(TIME) + " para ligar as unidades de representantes que você acompanha." : "Quando houver carteiras ou unidades para acompanhar, elas aparecem aqui."}</p></div>`}`;
   }
   function janelaCarteiraEquipe(sigla) {
     const u = (E.equipeComercial || []).find(x => x.sigla === sigla) || {};
     const ls = (E.leadsEquipe || []).filter(l => l.sigla === sigla).sort((a, b) => (parado(b) - parado(a)) || String(a.status).localeCompare(String(b.status)));
     abrir(`
-      <div class="janela-topo"><div><h2>${esc(u.exec_nome || u.nome || sigla)}</h2><p>${ls.length} leads · só consulta</p></div><button class="fechar" data-fechar aria-label="Fechar">×</button></div>
+      <div class="janela-topo"><div><h2>${esc(u.exec_nome || u.nome || "Unidade " + sigla)}</h2><p>${ls.length} leads · só consulta</p></div><button class="fechar" data-fechar aria-label="Fechar">×</button></div>
       <div class="janela-corpo"><div class="tabela-wrap"><table><thead><tr><th>Empresa</th><th>Status</th><th>Último contato</th><th>Próximo contato</th></tr></thead><tbody>
         ${ls.map(l => `<tr><td><b>${esc(l.empresa)}</b><div class="sec">${esc([l.segmento, l.cidade_uf].filter(Boolean).join(" · "))}</div></td><td>${chipStatus(l.status)}${parado(l) ? `<div class="sec" style="color:var(--danger)">Parado</div>` : ""}</td>
           <td>${l.ultima_tentativa ? data(l.ultima_tentativa) + `<div class="sec">${tentativasDe(l)} tentativa${tentativasDe(l) === 1 ? "" : "s"}</div>` : "–"}</td><td>${l.retorno ? `<span${l.retorno < hojeISO() ? ' style="color:var(--danger);font-weight:600"' : ""}>${data(l.retorno)}</span>` : "–"}</td></tr>`).join("")}
@@ -2772,7 +2825,7 @@
       if (E.f.situacao === "abertos" && !["Nova", "Em extração"].includes(p.situacao)) return false;
       if (E.f.situacao && E.f.situacao !== "abertos" && p.situacao !== E.f.situacao) return false;
       if (E.f.regiao && p.regiao !== E.f.regiao) return false;
-      if (b && !norm([p.id, p.sigla, p.solicitante_nome, p.cidade_uf, segmentosDe(p), cidadesDe(p), p.empresas, p.responsavel].join(" ")).includes(b)) return false;
+      if (b && !norm([p.id, "nº " + numPedido(p), p.sigla, p.solicitante_nome, p.cidade_uf, segmentosDe(p), cidadesDe(p), p.empresas, p.responsavel].join(" ")).includes(b)) return false;
       return true;
     });
     return `
@@ -2780,8 +2833,8 @@
         <div class="acoes"><button class="btn" data-acao="carteiras">Carteiras do time</button><button class="btn" data-acao="atualizar">Atualizar</button></div></div>
       ${abas}
       ${livresParados.length ? `<div class="alerta-livre"><div><b>${livresParados.length} pedido${livresParados.length > 1 ? "s" : ""} livre${livresParados.length > 1 ? "s" : ""} esperando há mais de 1 dia útil</b>
-        <span>${livresParados.slice(0, 3).map(p => `${esc(p.id)} · ${esc(p.cidade_uf || "")} · ${esc(p.regiao || "")}`).join("<br>")}</span></div>
-        <button class="btn btn-primario" data-acao="puxar" data-id="${esc(livresParados[0].id)}">Puxar ${esc(livresParados[0].id)} para mim</button></div>` : ""}
+        <span>${livresParados.slice(0, 3).map(p => `${esc(nomePedido(p))} · ${esc(rotulo(p.sigla))} · ${esc(p.cidade_uf || "")} · ${esc(p.regiao || "")}`).join("<br>")}</span></div>
+        <button class="btn btn-primario" data-acao="puxar" data-id="${esc(livresParados[0].id)}">Puxar ${esc(pedidoMin(livresParados[0]))} de ${esc(rotulo(livresParados[0].sigla))} para mim</button></div>` : ""}
       <div class="filtros">
         <div class="campo busca"><label for="f-busca">Buscar</label><input id="f-busca" type="search" data-filtro="busca" value="${esc(E.f.busca)}" placeholder="Unidade, representante, segmento, cidade ou responsável"></div>
         <div class="campo"><label for="f-sit">Situação</label><select id="f-sit" data-filtro="situacao"><option value="abertos"${E.f.situacao === "abertos" ? " selected" : ""}>Aguardando o time</option><option value=""${!E.f.situacao ? " selected" : ""}>Todas</option>${opcoes(L.situacoesPedido, E.f.situacao)}</select></div>
@@ -2792,7 +2845,7 @@
         <tbody>${lista.map(p => {
           const atraso = ["Nova", "Em extração"].includes(p.situacao) && p.previsao && p.previsao < new Date().toISOString().slice(0, 10);
           return `<tr class="clicavel" data-pedido="${esc(p.id)}">
-          <td>${esc(p.id)}</td><td>${data(p.criada_em)}<div class="sec">${dias(p.criada_em) ? "há " + dias(p.criada_em) + " dia(s)" : "hoje"}</div></td>
+          <td><b>Nº ${esc(numPedido(p))}</b></td><td>${data(p.criada_em)}<div class="sec">${dias(p.criada_em) ? "há " + dias(p.criada_em) + " dia(s)" : "hoje"}</div></td>
           <td${atraso ? ' style="color:var(--danger);font-weight:600"' : ""}>${data(p.previsao)}${atraso ? '<div class="sec">atrasado</div>' : ""}</td>
           <td><b>${esc(rotulo(p.sigla))}</b><div class="sec">${esc(p.cidade_uf)} · ${esc(p.regiao)}</div></td>
           <td>${esc(p.solicitante_nome)}<div class="sec">${esc(foneBonito(perfilDe(p.solicitante).celular || ""))}</div></td>
@@ -2818,7 +2871,8 @@
     try {
       await API.atualizarPedido(pid, dados);
       await carregar(); desenhar();
-      aviso(tipo === "cobrado" ? `Cobrança de ${pid} registrada.` : `Aviso de ${pid} registrado.`);
+      const pp = E.pedidos.find(x => x.id === pid); const nomeP = pp ? `${pedidoMin(pp)} de ${rotulo(pp.sigla)}` : "pedido";
+      aviso(tipo === "cobrado" ? `Cobrança do ${nomeP} registrada.` : `Aviso do ${nomeP} registrado.`);
       if (depois) depois();
     } catch (e) { aviso(API.traduzir(e), true); }
   }
@@ -2841,7 +2895,7 @@
     const hoje = hojeISO();
     const rep = (p) => perfilDe(p.solicitante);
     const linha = (p, extra, acao) => `<li class="tarefa">
-        <div class="tarefa-txt"><b>${esc(p.id)} · ${esc(rotulo(p.sigla))}</b><span class="sec">${esc([p.solicitante_nome, p.cidade_uf, p.regiao].filter(Boolean).join(" · "))}</span>${extra ? `<span class="sec">${extra}</span>` : ""}</div>
+        <div class="tarefa-txt"><b>${esc(nomePedido(p))} · ${esc(rotulo(p.sigla))}</b><span class="sec">${esc([p.solicitante_nome, p.cidade_uf, p.regiao].filter(Boolean).join(" · "))}</span>${extra ? `<span class="sec">${extra}</span>` : ""}</div>
         <div class="tarefa-acoes">${acao}<button class="btn btn-p" data-pedido="${esc(p.id)}">Abrir pedido</button></div></li>`;
     const zapBtn = (p, tipo, marcar, rotuloB) => { const link = zap(rep(p).celular, mensagemPedido(p, tipo));
       return link ? `<a class="btn btn-p btn-zap" href="${esc(link)}" target="_blank" rel="noopener" data-marcar="${marcar}" data-pid="${esc(p.id)}">${rotuloB}</a>` : `<span class="sec">Sem celular cadastrado</span>`; };
@@ -2901,7 +2955,7 @@
     const rotuloZap = { cobrar: "Cobrar retorno no WhatsApp", enviada: "Avisar no WhatsApp", sem: "Avisar no WhatsApp", recebido: "Avisar que recebemos" }[tipoMsg];
     const marcarTipo = tipoMsg === "cobrar" ? "cobrado" : tipoMsg === "enviada" ? "avisado" : "";
     abrir(`
-      <div class="janela-topo"><div><h2>Pedido ${esc(p.id)} · ${esc(rotulo(p.sigla))}</h2><p>${data(p.criada_em)}, ${esc(p.solicitante_nome || "")}</p></div><button class="fechar" data-fechar aria-label="Fechar">×</button></div>
+      <div class="janela-topo"><div><h2>${esc(nomePedido(p))} · ${esc(rotulo(p.sigla))}</h2><p>${data(p.criada_em)}, ${esc(p.solicitante_nome || "")} <span class="sec" style="font-size:12px">· código ${esc(p.id)}</span></p></div><button class="fechar" data-fechar aria-label="Fechar">×</button></div>
       <div class="janela-corpo">
         <dl class="dados">
           <dt>Situação</dt><dd>${chipSituacao(p.situacao)}</dd>
@@ -2946,17 +3000,17 @@
         if (sit === "Enviada" && !p.enviada_em) dados.enviada_em = true;
         if (["Enviada", "Concluída"].includes(sit) && !ls.length) { aviso("Importe os leads antes de marcar como Enviada.", true); return; }
         if (sit === "Concluída" && ls.some(trava)) { aviso("Ainda há leads em Novo ou Prospecção. A situação muda sozinha quando a unidade atualizar todos.", true); return; }
-        salvar(dados, "Pedido salvo.", ev.currentTarget, { titulo: `Salvar o pedido ${p.id}?`, texto: `Situação: ${esc(sit)}.${dados.responsavel ? ` Responsável: ${esc(dados.responsavel)}.` : ""}`, botao: "Salvar" });
+        salvar(dados, "Pedido salvo.", ev.currentTarget, { titulo: `Salvar o ${pedidoMin(p)} de ${rotulo(p.sigla)}?`, texto: `Situação: ${esc(sit)}.${dados.responsavel ? ` Responsável: ${esc(dados.responsavel)}.` : ""}`, botao: "Salvar" });
       });
       const assumir = j.querySelector("#pt-assumir");
-      if (assumir) assumir.addEventListener("click", (ev) => salvar({ situacao: "Em extração", ...((donoPedido(p) && !donoPedido(p).porRegiao) ? {} : euComoResponsavel()) }, "Pedido assumido.", ev.currentTarget, { titulo: `Assumir o pedido ${p.id}?`, texto: (donoPedido(p) && !donoPedido(p).porRegiao && donoPedido(p).uid !== E.perfil.id) ? `O responsável continua ${esc(donoPedido(p).nome)}, e o pedido vai para Em extração.` : "Você passa a ser o responsável e o pedido vai para Em extração.", botao: "Assumir pedido" }));
+      if (assumir) assumir.addEventListener("click", (ev) => salvar({ situacao: "Em extração", ...((donoPedido(p) && !donoPedido(p).porRegiao) ? {} : euComoResponsavel()) }, "Pedido assumido.", ev.currentTarget, { titulo: `Assumir o ${pedidoMin(p)} de ${rotulo(p.sigla)}?`, texto: (donoPedido(p) && !donoPedido(p).porRegiao && donoPedido(p).uid !== E.perfil.id) ? `O responsável continua ${esc(donoPedido(p).nome)}, e o pedido vai para Em extração.` : "Você passa a ser o responsável e o pedido vai para Em extração.", botao: "Assumir pedido" }));
       j.querySelector("#pt-importar").addEventListener("click", () => janelaImportar(p.id));
       const ptZap = j.querySelector("#pt-zap");
       if (ptZap && marcarTipo) ptZap.addEventListener("click", () => marcarAviso(p.id, marcarTipo, () => { if ($janela.open) janelaPedidoTime(p.id); }));
       const apagar = j.querySelector("#pt-apagar");
       if (apagar) apagar.addEventListener("click", async (ev) => {
         const bt = ev.currentTarget;
-        if (!(await confirmar({ titulo: `Apagar os ${ls.length} leads do pedido ${p.id}?`, texto: "Os status e o histórico preenchidos pela unidade também serão apagados. Não tem volta.", botao: "Apagar leads", perigo: true }))) return;
+        if (!(await confirmar({ titulo: `Apagar os ${ls.length} leads do ${pedidoMin(p)} de ${rotulo(p.sigla)}?`, texto: "Os status e o histórico preenchidos pela unidade também serão apagados. Não tem volta.", botao: "Apagar leads", perigo: true }))) return;
         try { await ocupado(bt, () => API.apagarLeadsDoPedido(p.id)); await recarregar(); aviso("Leads apagados."); janelaPedidoTime(p.id); }
         catch (e) { aviso(API.traduzir(e), true); }
       });
@@ -3032,7 +3086,7 @@
     const det = l.status === "Cliente Azul" ? "Já é cliente. Outra unidade não deve abordar"
       : l.status === "Sem interesse" ? [motivoDe(l) && "Motivo: " + motivoDe(l), l.tentar_em && "tentar de novo em " + dataLonga(l.tentar_em)].filter(Boolean).join(" · ")
       : [ped.enviada_em && "Enviado em " + data(ped.enviada_em), quem].filter(Boolean).join(" · ");
-    return `Unidade <b>${esc(rotulo(l.sigla))}</b>, pedido ${esc(l.solicitacao_id)} · <span class="pilula-status" style="--cor:${COR[l.status] || "#8A94A6"}">${esc(l.status)}</span>${det ? `<div class="sec">${esc(det)}</div>` : ""}`;
+    return `Unidade <b>${esc(rotulo(l.sigla))}</b>, ${ped.id ? esc(pedidoMin(ped)) : "pedido"} · <span class="pilula-status" style="--cor:${COR[l.status] || "#8A94A6"}">${esc(l.status)}</span>${det ? `<div class="sec">${esc(det)}</div>` : ""}`;
   }
 
   function janelaImportar(pedidoId) {
@@ -3136,7 +3190,7 @@
     };
 
     abrir(`
-      <div class="janela-topo"><div><h2>Importar leads · pedido ${esc(p.id)}</h2><p>${esc(rotuloLongo(p.sigla))}, ${esc(segmentosDe(p))}${cidadesDe(p) ? " · " + esc(cidadesDe(p)) : ""}</p></div><button class="fechar" data-fechar aria-label="Fechar">×</button></div>
+      <div class="janela-topo"><div><h2>Importar leads · ${esc(pedidoMin(p))} de ${esc(rotulo(p.sigla))}</h2><p>${esc(rotuloLongo(p.sigla))}, ${esc(segmentosDe(p))}${cidadesDe(p) ? " · " + esc(cidadesDe(p)) : ""}</p></div><button class="fechar" data-fechar aria-label="Fechar">×</button></div>
       <div class="janela-corpo">
         <div class="campo"><label for="imp-arq">Planilha exportada da Leads2b</label><input id="imp-arq" type="file" accept=".xlsx,.xls,.csv"><span class="dica">Excel ou CSV. A primeira linha precisa ter os nomes das colunas. Cabem ${espaco} lead(s) neste pedido.</span></div>
         <div id="imp-mapa"></div>
@@ -3251,7 +3305,7 @@
           const us = unidadesDe(p.id);
           const siglaOk = p.cargo !== "Representante" || API.siglaDoEmail(p.email) === p.siglaPrincipal;
           return `<tr>
-            <td><b>${esc(p.nome)}</b> <span class="etiqueta">${esc(p.cargo === "Executivo" ? nivelDe(p) : p.cargo || "Representante")}</span><div class="sec">${esc(p.email)}${p.cargo === "Executivo" && p.gestor_nome ? ` · responde a ${esc(primeiroNome(p.gestor_nome))}` : ""}</div></td>
+            <td><b>${esc(p.nome)}</b> <span class="etiqueta">${esc(p.cargo === "Executivo" ? rotuloNivel(nivelDe(p)) : p.cargo || "Representante")}</span><div class="sec">${esc(p.email)}${p.cargo === "Executivo" && p.gestor_nome ? ` · responde a ${esc(primeiroNome(p.gestor_nome))}` : ""}</div></td>
             <td>${us.length ? us.map(a => { const u = unidadeInfo(a.sigla); const dono = u.dono_uid === p.id;
               const podeDono = ehAdmin() && !dono && !u.tipo && a.situacao === "aprovado" && p.situacao === "aprovado" && (p.papel || "representante") === "representante" && (p.cargo || "Representante") === "Representante";
               return `<div><b>${esc(u.nome || a.sigla)}</b>${a.principal ? "" : " (extra)"} ${dono ? `<span class="etiqueta dono">Dono</span> ` : ""}<span class="sec">${esc(u.cidade_uf || "")} · ${esc(u.regiao || "")}${a.situacao !== "aprovado" ? " · " + esc(a.situacao) : ""}</span>${podeDono ? ` <button class="link-mini" data-acao="tornarDono" data-id="${esc(p.id)}" data-sigla="${esc(a.sigla)}">Tornar dono</button>` : ""}</div>`; }).join("") : `<span class="sec">${p.papel === "time" || !p.siglaPrincipal ? "Time (sem unidade)" : "–"}</span>`}
@@ -3280,8 +3334,12 @@
   }
 
   // ---- Equipe comercial: gerente → coordenador → executivos ----
-  const NIVEIS = ["Executivo", "Coordenador", "Gerente"];
+  // Hierarquia comercial: o valor "Gerente" é o gerente regional (o banco guarda "Gerente").
+  const NIVEIS = ["Executivo", "Coordenador", "Gerente", "Gerente geral"];
+  const rotuloNivel = (n) => n === "Gerente" ? "Gerente regional" : (n || "Executivo");
   const nivelDe = (p) => (p && p.nivel) || "Executivo";
+  // A quem cada nível pode responder.
+  const ACIMA = { Executivo: ["Coordenador", "Gerente"], Coordenador: ["Gerente"], Gerente: ["Gerente geral"], "Gerente geral": [] };
   const execs = () => (E.perfis || []).filter(p => p.cargo === "Executivo" && p.situacao === "aprovado");
   // Cadeia de quem a pessoa responde (direto e acima), sem repetir (protege de ciclos).
   function cadeiaGestores(uid, mapa) {
@@ -3290,9 +3348,9 @@
     while (atual && atual.gestor_uid && !vistos.includes(atual.gestor_uid) && atual.gestor_uid !== uid && vistos.length < 6) { vistos.push(atual.gestor_uid); atual = m[atual.gestor_uid]; }
     return vistos;
   }
-  // Quem pode ser gestor de "p": coordenadores e gerentes (gerente acima de coordenador), sem criar ciclo.
+  // Quem pode ser gestor de "p": o nível de cima (gerente geral > gerente regional > coordenador > executivo), sem criar ciclo.
   function opcoesGestor(p, nivel) {
-    const acima = nivel === "Coordenador" ? ["Gerente"] : nivel === "Gerente" ? [] : ["Coordenador", "Gerente"];
+    const acima = ACIMA[nivel] || [];
     return execs().filter(x => x.id !== p.id && acima.includes(nivelDe(x)) && !cadeiaGestores(x.id).includes(p.id));
   }
   async function salvarEquipeComercial(p, nivel, gestorUid) {
@@ -3306,23 +3364,50 @@
       const u = E.unidades.find(y => y.sigla === sigla); if (!u || u.tipo !== "executivo") return;
       const gestores = cadeiaGestores(x.id, mapa);
       const info = { gestores, exec_nome: x.nome, exec_nivel: nivelDe(x), exec_gestor: x.gestor_nome || null };
+      // Só a carteira da própria pessoa muda de nível; as outras mantêm o que já tinham.
       if (JSON.stringify(u.gestores || []) !== JSON.stringify(gestores) || u.exec_nome !== info.exec_nome || u.exec_nivel !== info.exec_nivel || (u.exec_gestor || null) !== info.exec_gestor) unidades.push({ sigla, ...info });
     });
-    await API.salvarEquipeComercial(p.id, { nivel, gestor_uid: mapa[p.id].gestor_uid, gestor_nome: mapa[p.id].gestor_nome }, unidades);
+    // Regional da pessoa: a da carteira dela (gerente geral não tem regional: vê todas).
+    const cart = E.unidades.find(y => y.sigla === p.siglaPrincipal) || {};
+    const regiao = nivel === "Gerente geral" ? null : (cart.regiao || null);
+    await API.salvarEquipeComercial(p.id, { nivel, regiao, gestor_uid: mapa[p.id].gestor_uid, gestor_nome: mapa[p.id].gestor_nome }, unidades);
   }
   function blocoEquipeComercial(p) {
     if (p.cargo !== "Executivo") return "";
     const nivel = nivelDe(p), ops = opcoesGestor(p, nivel);
     const subordinados = execs().filter(x => cadeiaGestores(x.id).includes(p.id));
+    const cart = E.unidades.find(y => y.sigla === p.siglaPrincipal) || {};
+    const regFalta = ["Gerente", "Coordenador"].includes(nivel) && !p.regiao;
     return `<section class="equipe-comercial"><h3>Equipe comercial</h3>
-      <p class="sub">Define quem acompanha a carteira de quem. Coordenador e gerente veem, só para consulta, as carteiras de quem responde a eles.</p>
+      <p class="sub">Só consulta, de cima para baixo: o <b>gerente geral</b> vê tudo; o <b>gerente regional</b> e o <b>coordenador</b> veem quem responde a eles e as unidades de representantes da regional; o <b>executivo</b> vê as unidades de representantes ligadas a ele.</p>
       <div class="grade-2">
-        <div class="campo"><label for="g-nivel">Nível</label><select id="g-nivel">${NIVEIS.map(n => `<option${n === nivel ? " selected" : ""}>${n}</option>`).join("")}</select></div>
-        <div class="campo"><label for="g-gestor">Responde a</label><select id="g-gestor"><option value="">Ninguém</option>${ops.map(x => `<option value="${esc(x.id)}"${p.gestor_uid === x.id ? " selected" : ""}>${esc(x.nome)} (${esc(nivelDe(x))})</option>`).join("")}</select></div>
+        <div class="campo"><label for="g-nivel">Nível</label><select id="g-nivel">${NIVEIS.map(n => `<option value="${esc(n)}"${n === nivel ? " selected" : ""}>${esc(rotuloNivel(n))}</option>`).join("")}</select></div>
+        <div class="campo"><label for="g-gestor">Responde a</label><select id="g-gestor"><option value="">Ninguém</option>${ops.map(x => `<option value="${esc(x.id)}"${p.gestor_uid === x.id ? " selected" : ""}>${esc(x.nome)} (${esc(rotuloNivel(nivelDe(x)))})</option>`).join("")}</select></div>
       </div>
+      <p class="sub">Regional: <b>${esc(nivel === "Gerente geral" ? "todas" : (cart.regiao || "sem regional"))}</b>${nivel === "Gerente geral" ? "" : " (a da carteira da pessoa)"}.${regFalta ? ` <span style="color:var(--danger)">Clique em Salvar para a regional valer na consulta.</span>` : ""}</p>
       ${subordinados.length ? `<p class="sub">Acompanha hoje: ${esc(listaE(subordinados.map(x => primeiroNome(x.nome))))}.</p>` : ""}
       <div class="erro-form" id="g-erro" hidden></div>
-      <button type="button" class="btn" id="g-salvar">Salvar equipe comercial</button></section>`;
+      <button type="button" class="btn" id="g-salvar">Salvar equipe comercial</button></section>
+      ${blocoVinculos(p)}`;
+  }
+  // Executivo: unidades de representantes que ele acompanha (só consulta). Fica na lista "gestores" de cada unidade.
+  const MAX_GESTORES = 6;
+  function blocoVinculos(p) {
+    if (p.cargo !== "Executivo" || nivelDe(p) !== "Executivo") return "";
+    const reg = (E.unidades.find(y => y.sigla === p.siglaPrincipal) || {}).regiao || "";
+    const ligado = (u) => (u.gestores || []).includes(p.id);
+    const reps = E.unidades.filter(u => u.tipo !== "executivo" && u.sigla).sort((a, b) => String(a.nome || a.sigla).localeCompare(String(b.nome || b.sigla)));
+    const daRegiao = reps.filter(u => u.regiao === reg || ligado(u)), outras = reps.filter(u => !(u.regiao === reg || ligado(u)));
+    const item = (u) => `<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid rgba(11,43,102,.08);cursor:pointer">
+      <input type="checkbox" data-vinculo="${esc(u.sigla)}"${ligado(u) ? " checked" : ""} style="margin-top:3px;width:18px;height:18px;flex:none">
+      <span><b>${esc(u.nome || "Unidade " + u.sigla)}</b><span class="sec" style="display:block">${esc([u.dono_nome, u.cidade_uf, u.regiao].filter(Boolean).join(" · "))}</span></span></label>`;
+    const n = reps.filter(ligado).length;
+    return `<section class="vinculos"><h3>Representantes que acompanha</h3>
+      <p class="sub">Marque as unidades que ${esc(primeiroNome(p.nome))} pode consultar (só consulta). Hoje: <b>${n}</b> unidade${n === 1 ? "" : "s"}.</p>
+      <div style="max-height:260px;overflow:auto">${daRegiao.map(item).join("") || `<p class="sec">Nenhuma unidade de representante na regional ${esc(reg || "da carteira")}.</p>`}
+      ${outras.length ? `<details style="margin-top:8px"><summary class="sec" style="cursor:pointer">Outras regionais (${outras.length})</summary>${outras.map(item).join("")}</details>` : ""}</div>
+      <div class="erro-form" id="v-erro" hidden></div>
+      <button type="button" class="btn" id="v-salvar" style="margin-top:10px">Salvar representantes</button></section>`;
   }
 
   // Gerenciar um cadastro aprovado: tudo agrupado numa janela, com o que é perigoso separado no fim.
@@ -3354,7 +3439,7 @@
         const gs = j.querySelector("#g-gestor");
         nv.addEventListener("change", () => {
           const atual = gs.value, ops = opcoesGestor(p, nv.value);
-          gs.innerHTML = `<option value="">Ninguém</option>${ops.map(x => `<option value="${esc(x.id)}"${atual === x.id ? " selected" : ""}>${esc(x.nome)} (${esc(nivelDe(x))})</option>`).join("")}`;
+          gs.innerHTML = `<option value="">Ninguém</option>${ops.map(x => `<option value="${esc(x.id)}"${atual === x.id ? " selected" : ""}>${esc(x.nome)} (${esc(rotuloNivel(nivelDe(x)))})</option>`).join("")}`;
         });
         j.querySelector("#g-salvar").addEventListener("click", async (ev) => {
           const erro = j.querySelector("#g-erro");
@@ -3362,10 +3447,29 @@
             await ocupado(ev.currentTarget, () => salvarEquipeComercial(p, nv.value, gs.value));
             await carregar(); desenhar(); janelaGerenciar(id);
             const g = gs.value ? perfilDe(gs.value) : null;
-            aviso(`${primeiroNome(p.nome)}: ${nv.value}${g ? ", responde a " + primeiroNome(g.nome) : ""}.`);
+            aviso(`${primeiroNome(p.nome)}: ${rotuloNivel(nv.value)}${g ? ", responde a " + primeiroNome(g.nome) : ""}.`);
           } catch (e) { erro.textContent = API.traduzir(e); erro.hidden = false; }
         });
       }
+      const vs = j.querySelector("#v-salvar");
+      if (vs) vs.addEventListener("click", async (ev) => {
+        const erro = j.querySelector("#v-erro");
+        const lista = [];
+        j.querySelectorAll("[data-vinculo]").forEach(cb => {
+          const u = E.unidades.find(x => x.sigla === cb.dataset.vinculo); if (!u) return;
+          const atual = (u.gestores || []).slice(), tem = atual.includes(p.id);
+          if (cb.checked && !tem) lista.push({ sigla: u.sigla, gestores: atual.concat(p.id), nome: u.nome || u.sigla });
+          if (!cb.checked && tem) lista.push({ sigla: u.sigla, gestores: atual.filter(x => x !== p.id), nome: u.nome || u.sigla });
+        });
+        if (!lista.length) { aviso("Nada mudou."); return; }
+        const cheia = lista.find(x => x.gestores.length > MAX_GESTORES);
+        if (cheia) { erro.textContent = `${cheia.nome} já é acompanhada por ${MAX_GESTORES} pessoas. Desmarque alguém nessa unidade antes.`; erro.hidden = false; return; }
+        try {
+          await ocupado(ev.currentTarget, () => API.salvarVinculos(lista.map(x => ({ sigla: x.sigla, gestores: x.gestores }))));
+          await carregar(); desenhar(); janelaGerenciar(id);
+          aviso(`Representantes de ${primeiroNome(p.nome)} salvos.`);
+        } catch (e) { erro.textContent = API.traduzir(e); erro.hidden = false; }
+      });
     });
   }
 

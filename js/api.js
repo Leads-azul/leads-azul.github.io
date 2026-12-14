@@ -482,6 +482,12 @@
         (unidades || []).forEach(x => lote.update(db.doc("unidades/" + x.sigla), { gestores: x.gestores, exec_nome: x.exec_nome, exec_nivel: x.exec_nivel, exec_gestor: x.exec_gestor || null }));
         await lote.commit();
       },
+      // Executivo: unidades de representantes que ele acompanha (lista "gestores" da unidade; só consulta).
+      async salvarVinculos(lista) {
+        const lote = db.batch();
+        (lista || []).forEach(x => lote.update(db.doc("unidades/" + x.sigla), { gestores: x.gestores }));
+        await lote.commit();
+      },
       // Dono: só ele pede a próxima base (true) ou todos da unidade (false).
       async definirQuemPede(sigla, soDono) { await db.doc("unidades/" + sigla).update({ so_dono_pede: !!soDono }); },
 
@@ -616,22 +622,24 @@
         // Equipe da CPQ (dona: Marina): uma vendedora liberada e um vendedor aguardando a dona.
         { id: "r4", nome: "Carla Vendedora", email: "cpq.carla@voeazul.com.br", celular: "19900000004", cargo: "Representante", papel: "representante", situacao: "aprovado", emailVerificado: false, siglaPrincipal: "CPQ", criadoEm: iso(agora - 6 * dia), convite: "DEMOusado00000000000000" },
         // Equipe comercial: Gerson (gerente) → Cora (coordenadora) → Edu e Elisa (executivos).
-        { id: "g1", nome: "Gerson Gerente", email: "gerson.gerente@voeazul.com.br", celular: "11900000011", cargo: "Executivo", nivel: "Gerente", papel: "representante", situacao: "aprovado", emailVerificado: true, siglaPrincipal: "EXG1", criadoEm: iso(agora - 40 * dia) },
-        { id: "c1", nome: "Cora Coordenadora", email: "cora.coord@voeazul.com.br", celular: "11900000012", cargo: "Executivo", nivel: "Coordenador", gestor_uid: "g1", gestor_nome: "Gerson Gerente", papel: "representante", situacao: "aprovado", emailVerificado: true, siglaPrincipal: "EXC1", criadoEm: iso(agora - 35 * dia) },
+        { id: "gg", nome: "Geraldo Geral", email: "geraldo.geral@voeazul.com.br", celular: "11900000010", cargo: "Executivo", nivel: "Gerente geral", regiao: null, papel: "representante", situacao: "aprovado", emailVerificado: true, siglaPrincipal: "EXGG", criadoEm: iso(agora - 45 * dia) },
+        { id: "g1", nome: "Gerson Gerente", email: "gerson.gerente@voeazul.com.br", celular: "11900000011", cargo: "Executivo", nivel: "Gerente", regiao: "Sudeste", gestor_uid: "gg", gestor_nome: "Geraldo Geral", papel: "representante", situacao: "aprovado", emailVerificado: true, siglaPrincipal: "EXG1", criadoEm: iso(agora - 40 * dia) },
+        { id: "c1", nome: "Cora Coordenadora", email: "cora.coord@voeazul.com.br", celular: "11900000012", cargo: "Executivo", nivel: "Coordenador", regiao: "Sudeste", gestor_uid: "g1", gestor_nome: "Gerson Gerente", papel: "representante", situacao: "aprovado", emailVerificado: true, siglaPrincipal: "EXC1", criadoEm: iso(agora - 35 * dia) },
         { id: "e1", nome: "Edu Executivo", email: "edu.exec@voeazul.com.br", celular: "11900000013", cargo: "Executivo", nivel: "Executivo", gestor_uid: "c1", gestor_nome: "Cora Coordenadora", papel: "representante", situacao: "aprovado", emailVerificado: true, siglaPrincipal: "EXE1", criadoEm: iso(agora - 30 * dia) },
         { id: "e2", nome: "Elisa Executiva", email: "elisa.exec@voeazul.com.br", celular: "41900000014", cargo: "Executivo", nivel: "Executivo", gestor_uid: "c1", gestor_nome: "Cora Coordenadora", papel: "representante", situacao: "aprovado", emailVerificado: true, siglaPrincipal: "EXE2", criadoEm: iso(agora - 28 * dia) },
         { id: "e3", nome: "Ivo Novato", email: "ivo.exec@voeazul.com.br", celular: "11900000015", cargo: "Executivo", papel: "representante", situacao: "aprovado", emailVerificado: true, siglaPrincipal: "EXE3", criadoEm: iso(agora - 3 * dia) },
         { id: "r5", nome: "Bruno Vendedor", email: "cpq.bruno@voeazul.com.br", celular: "19900000005", cargo: "Representante", papel: "representante", situacao: "pendente", emailVerificado: false, siglaPrincipal: "CPQ", criadoEm: iso(agora - 0.2 * dia) }
       ],
       unidades: [
-        { id: "CPQ", sigla: "CPQ", cidade_uf: "Campinas/SP", regiao: "Sudeste", pedidoAtual: "CPQ-1", dono_uid: "r1", dono_nome: "Marina Exemplo" },
+        { id: "CPQ", sigla: "CPQ", cidade_uf: "Campinas/SP", regiao: "Sudeste", pedidoAtual: "CPQ-1", dono_uid: "r1", dono_nome: "Marina Exemplo", gestores: ["e1"] },
         { id: "VCP", sigla: "VCP", cidade_uf: "Valinhos/SP", regiao: "Sudeste", pedidoAtual: null },
         { id: "CWB", sigla: "CWB", cidade_uf: "Curitiba/PR", regiao: "Sul", pedidoAtual: "CWB-1", dono_uid: "r2", dono_nome: "Paulo Modelo" },
         { id: "REC", sigla: "REC", cidade_uf: "Recife/PE", regiao: "Nordeste", pedidoAtual: null },
-        { id: "EXG1", sigla: "EXG1", nome: "Carteira de Gerson Gerente", tipo: "executivo", cidade_uf: "São Paulo/SP", regiao: "Sudeste", pedidoAtual: null, gestores: [], exec_nome: "Gerson Gerente", exec_nivel: "Gerente", exec_gestor: null },
-        { id: "EXC1", sigla: "EXC1", nome: "Carteira de Cora Coordenadora", tipo: "executivo", cidade_uf: "São Paulo/SP", regiao: "Sudeste", pedidoAtual: null, gestores: ["g1"], exec_nome: "Cora Coordenadora", exec_nivel: "Coordenador", exec_gestor: "Gerson Gerente" },
-        { id: "EXE1", sigla: "EXE1", nome: "Carteira de Edu Executivo", tipo: "executivo", cidade_uf: "São Paulo/SP", regiao: "Sudeste", pedidoAtual: "EXE1-1", gestores: ["c1", "g1"], exec_nome: "Edu Executivo", exec_nivel: "Executivo", exec_gestor: "Cora Coordenadora" },
-        { id: "EXE2", sigla: "EXE2", nome: "Carteira de Elisa Executiva", tipo: "executivo", cidade_uf: "Curitiba/PR", regiao: "Sul", pedidoAtual: "EXE2-1", gestores: ["c1", "g1"], exec_nome: "Elisa Executiva", exec_nivel: "Executivo", exec_gestor: "Cora Coordenadora" },
+        { id: "EXGG", sigla: "EXGG", nome: "Carteira de Geraldo Geral", tipo: "executivo", cidade_uf: "São Paulo/SP", regiao: "Sudeste", pedidoAtual: null, gestores: [], exec_nome: "Geraldo Geral", exec_nivel: "Gerente geral", exec_gestor: null },
+        { id: "EXG1", sigla: "EXG1", nome: "Carteira de Gerson Gerente", tipo: "executivo", cidade_uf: "São Paulo/SP", regiao: "Sudeste", pedidoAtual: null, gestores: ["gg"], exec_nome: "Gerson Gerente", exec_nivel: "Gerente", exec_gestor: "Geraldo Geral" },
+        { id: "EXC1", sigla: "EXC1", nome: "Carteira de Cora Coordenadora", tipo: "executivo", cidade_uf: "São Paulo/SP", regiao: "Sudeste", pedidoAtual: null, gestores: ["g1", "gg"], exec_nome: "Cora Coordenadora", exec_nivel: "Coordenador", exec_gestor: "Gerson Gerente" },
+        { id: "EXE1", sigla: "EXE1", nome: "Carteira de Edu Executivo", tipo: "executivo", cidade_uf: "São Paulo/SP", regiao: "Sudeste", pedidoAtual: "EXE1-1", gestores: ["c1", "g1", "gg"], exec_nome: "Edu Executivo", exec_nivel: "Executivo", exec_gestor: "Cora Coordenadora" },
+        { id: "EXE2", sigla: "EXE2", nome: "Carteira de Elisa Executiva", tipo: "executivo", cidade_uf: "Curitiba/PR", regiao: "Sul", pedidoAtual: "EXE2-1", gestores: ["c1", "g1", "gg"], exec_nome: "Elisa Executiva", exec_nivel: "Executivo", exec_gestor: "Cora Coordenadora" },
         { id: "EXE3", sigla: "EXE3", nome: "Carteira de Ivo Novato", tipo: "executivo", cidade_uf: "Campinas/SP", regiao: "Sudeste", pedidoAtual: null }
       ],
       acessos: [
@@ -641,6 +649,7 @@
         { id: "r3_REC", uid: "r3", sigla: "REC", situacao: "pendente", principal: true, nome: "Ana Teste", email: "rec.ana@voeazul.com.br" },
         { id: "r4_CPQ", uid: "r4", sigla: "CPQ", situacao: "aprovado", principal: true, nome: "Carla Vendedora", email: "cpq.carla@voeazul.com.br" },
         { id: "r5_CPQ", uid: "r5", sigla: "CPQ", situacao: "pendente", principal: true, nome: "Bruno Vendedor", email: "cpq.bruno@voeazul.com.br" },
+        { id: "gg_EXGG", uid: "gg", sigla: "EXGG", situacao: "aprovado", principal: true, nome: "Geraldo Geral", email: "geraldo.geral@voeazul.com.br" },
         { id: "g1_EXG1", uid: "g1", sigla: "EXG1", situacao: "aprovado", principal: true, nome: "Gerson Gerente", email: "gerson.gerente@voeazul.com.br" },
         { id: "c1_EXC1", uid: "c1", sigla: "EXC1", situacao: "aprovado", principal: true, nome: "Cora Coordenadora", email: "cora.coord@voeazul.com.br" },
         { id: "e1_EXE1", uid: "e1", sigla: "EXE1", situacao: "aprovado", principal: true, nome: "Edu Executivo", email: "edu.exec@voeazul.com.br" },
@@ -711,6 +720,9 @@
     const ehAdmin = () => ehTime() && eu().papel === "admin";
     const usa = (sigla) => ehTime() || db.acessos.some(a => a.uid === usuario.id && a.sigla === sigla && a.situacao === "aprovado");
     const acompanha = (sigla) => !!eu() && eu().situacao === "aprovado" && ((db.unidades.find(u => u.sigla === sigla) || {}).gestores || []).includes(usuario.id);
+    // Hierarquia comercial (só consulta): gerente geral vê tudo; gerente e coordenador veem a regional deles.
+    const gerenteGeral = () => !!eu() && eu().situacao === "aprovado" && eu().cargo === "Executivo" && eu().nivel === "Gerente geral";
+    const gestorRegiao = (r) => !!eu() && eu().situacao === "aprovado" && eu().cargo === "Executivo" && ["Gerente", "Coordenador"].includes(eu().nivel) && !!r && eu().regiao === r;
     // Resumo por região e segmento, como o administrador publica (o demo calcula na hora).
     const resumoDemo = () => {
       const r = {}, n = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -836,8 +848,9 @@
       async enviarRedefinicao() { if (!ehTime()) negar(); await espera(); },
       observar() { return () => {}; },
       async pedidos(siglas, regioes) {
-        if (!siglas && !regioes && !ehAdmin()) negar();
-        const lista = db.pedidos.filter(p => siglas ? siglas.includes(p.sigla) && (usa(p.sigla) || acompanha(p.sigla)) : regioes ? ehTime() && regioes.includes(p.regiao) : ehAdmin());
+        if (!siglas && !regioes && !ehAdmin() && !gerenteGeral()) negar();
+        if (regioes && !ehTime() && !gerenteGeral() && !regioes.every(gestorRegiao)) negar();
+        const lista = db.pedidos.filter(p => siglas ? siglas.includes(p.sigla) && (usa(p.sigla) || acompanha(p.sigla) || gerenteGeral() || gestorRegiao(p.regiao)) : regioes ? regioes.includes(p.regiao) : true);
         return copia(lista).sort((a, b) => String(b.criada_em).localeCompare(String(a.criada_em)));
       },
       leadsDe: achatar,
@@ -865,6 +878,7 @@
         Object.assign(db.perfis.find(p => p.id === uid), dadosPerfil);
         (unidades || []).forEach(x => Object.assign(db.unidades.find(u => u.sigla === x.sigla), { gestores: x.gestores, exec_nome: x.exec_nome, exec_nivel: x.exec_nivel, exec_gestor: x.exec_gestor || null }));
       },
+      async salvarVinculos(lista) { await espera(); if (!ehAdmin()) negar(); (lista || []).forEach(x => { db.unidades.find(u => u.sigla === x.sigla).gestores = x.gestores.slice(); }); },
       async definirQuemPede(sigla, soDono) { await espera(); if (!donoDe(sigla)) negar(); db.unidades.find(u => u.sigla === sigla).so_dono_pede = !!soDono; },
       async atualizarPedido(id, dados) {
         if (!ehTime()) negar();

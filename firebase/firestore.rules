@@ -41,6 +41,16 @@ service cloud.firestore {
       return aprovado() && sigla is string && sigla != ''
         && request.auth.uid in get(/databases/$(database)/documents/unidades/$(sigla)).data.get('gestores', []);
     }
+    // Hierarquia comercial (só consulta). Nível e regional ficam no perfil, e só o administrador muda.
+    // Gerente geral: lê todos os pedidos. Gerente regional ("Gerente") e coordenador: os pedidos da regional deles.
+    // Executivo: as unidades ligadas a ele, pela lista "gestores" da unidade (acompanha).
+    function gerenteGeral() {
+      return aprovado() && perfil().get('cargo', '') == 'Executivo' && perfil().get('nivel', '') == 'Gerente geral';
+    }
+    function gestorDaRegiao(regiao) {
+      return aprovado() && perfil().get('cargo', '') == 'Executivo' && perfil().get('nivel', '') in ['Gerente', 'Coordenador']
+        && regiao is string && perfil().get('regiao', '') == regiao;
+    }
     function donoDe(sigla) {
       return sigla is string && sigla != '' && usaUnidade(sigla)
         && get(/databases/$(database)/documents/unidades/$(sigla)).data.get('dono_uid', '') == request.auth.uid;
@@ -127,10 +137,11 @@ service cloud.firestore {
 
       allow update: if
         // o administrador aprova, recusa, exclui (fica na aba Excluídos), muda o papel e corrige nome/celular
-        (ehAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'celular', 'cargo', 'papel', 'situacao', 'excluido_em', 'excluido_por', 'nivel', 'gestor_uid', 'gestor_nome'])
+        (ehAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'celular', 'cargo', 'papel', 'situacao', 'excluido_em', 'excluido_por', 'nivel', 'regiao', 'gestor_uid', 'gestor_nome'])
           && request.resource.data.papel in ['representante', 'time', 'admin']
           // equipe comercial: nível do executivo e a quem ele responde
-          && request.resource.data.get('nivel', 'Executivo') in ['Executivo', 'Coordenador', 'Gerente']
+          && request.resource.data.get('nivel', 'Executivo') in ['Executivo', 'Coordenador', 'Gerente', 'Gerente geral']
+          && (request.resource.data.get('regiao', null) == null || request.resource.data.regiao in regioes())
           && (request.resource.data.get('gestor_uid', null) == null || (request.resource.data.gestor_uid is string && request.resource.data.gestor_uid != uid))
           && textoOuNulo(request.resource.data.get('gestor_nome', null), 120)
           && request.resource.data.situacao in ['pendente', 'aprovado', 'recusado', 'excluido'])
@@ -143,12 +154,32 @@ service cloud.firestore {
         || (logado() && request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['celular'])
           && texto(request.resource.data.celular, 30) && request.resource.data.celular.size() >= 10)
+        // a própria pessoa registra o aceite do aviso de responsabilidade pelos dados (data e hora do servidor)
+        || (logado() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aceite_dados_versao', 'aceite_dados_em'])
+          && request.resource.data.aceite_dados_versao is string && request.resource.data.aceite_dados_versao.size() <= 20
+          && request.resource.data.aceite_dados_em == request.time
+          // junto com a cópia no histórico (perfis/{uid}/aceites/{versão}), na mesma operação
+          && existsAfter(/databases/$(database)/documents/perfis/$(uid)/aceites/$(request.resource.data.aceite_dados_versao)))
         // a própria pessoa marca o e-mail como confirmado (só se o Firebase confirmou)
         || (logado() && request.auth.uid == uid && request.auth.token.email_verified == true
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['emailVerificado'])
           && request.resource.data.emailVerificado == true);
       // Excluir de verdade só o administrador (o portal marca como "excluido" para manter a aba Excluídos).
       allow delete: if ehAdmin() && uid != request.auth.uid;
+
+      // Histórico dos aceites do aviso de responsabilidade pelos dados: criado junto com o aceite no perfil,
+      // nunca editado nem apagado (nem pelo administrador). Lê a própria pessoa e o administrador.
+      match /aceites/{versao} {
+        allow read: if logado() && (request.auth.uid == uid || ehAdmin());
+        allow create: if logado() && request.auth.uid == uid
+          && versao.matches('^[0-9A-Za-z._-]{1,20}$')
+          && request.resource.data.keys().hasOnly(['versao', 'em'])
+          && request.resource.data.versao == versao
+          && request.resource.data.em == request.time
+          && getAfter(/databases/$(database)/documents/perfis/$(uid)).data.get('aceite_dados_versao', '') == versao;
+        allow update, delete: if false;
+      }
     }
 
     // ---------- unidades ----------
@@ -320,7 +351,8 @@ service cloud.firestore {
 
     match /pedidos/{id} {
       // Time: só pedidos das regiões que ele vê (veRegiao). O app consulta região por região.
-      allow read: if veRegiao(resource.data.regiao) || usaUnidade(resource.data.sigla) || acompanha(resource.data.sigla);
+      allow read: if veRegiao(resource.data.regiao) || usaUnidade(resource.data.sigla) || acompanha(resource.data.sigla)
+        || gerenteGeral() || gestorDaRegiao(resource.data.regiao);
 
       allow create: if (veRegiao(request.resource.data.get('regiao', null)) || usaUnidade(request.resource.data.sigla))
         && request.resource.data.keys().hasOnly(['sigla', 'regiao', 'cidade_uf', 'solicitante', 'solicitante_nome', 'segmentos', 'cidades', 'empresas',
