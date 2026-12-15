@@ -464,11 +464,14 @@
   const unidade = () => minhasUnidades().find(u => u.sigla === E.u) || minhasUnidades()[0] || null;
   // Executivo não tem loja: usa uma "carteira" própria (unidade com nome).
   function infoUnidade(sigla) { return (E.perfil && E.perfil.unidades || []).find(u => u.sigla === sigla) || E.unidades.find(u => u.sigla === sigla) || { sigla }; }
-  const rotulo = (sigla) => infoUnidade(sigla).nome || sigla;
+  // Unidade de um representante que virou executivo ou gerente: aparece como carteira ("Carteira de Sidney Vasconcelos").
+  const nomeDeCarteira = (nome) => "Carteira de " + String(nome || "").trim().split(/\s+/).filter(w => !/^(de|da|do|das|dos|e)$/i.test(w)).slice(0, 2).join(" ");
+  const nomeUnidade = (u, sigla) => (u && u.nome) || (u && u.exec_nome ? nomeDeCarteira(u.exec_nome) : "");
+  const rotulo = (sigla) => nomeUnidade(infoUnidade(sigla)) || sigla;
   // Dono da unidade: convida e libera a equipe (vendedores) da unidade.
   const unidadesDono = () => E.perfil && !ehTime() ? minhasUnidades().filter(u => u.dono_uid === E.perfil.id) : [];
   const pendentesEquipe = () => Object.values(E.equipe || {}).reduce((n, q) => n + q.pessoas.filter(p => p.situacao === "pendente" && p.uid !== E.perfil.id).length, 0);
-  const rotuloLongo = (sigla) => infoUnidade(sigla).nome || "Unidade " + sigla;
+  const rotuloLongo = (sigla) => nomeUnidade(infoUnidade(sigla)) || "Unidade " + sigla;
   function escolherUnidade(sigla) { E.u = sigla; try { localStorage.setItem("portal-unidade", sigla); } catch (e) { /* sem armazenamento */ } }
 
   // ------------------------------------------------------------------
@@ -3308,7 +3311,8 @@
             <td><b>${esc(p.nome)}</b> <span class="etiqueta">${esc(p.cargo === "Executivo" ? rotuloNivel(nivelDe(p)) : p.cargo || "Representante")}</span><div class="sec">${esc(p.email)}${p.cargo === "Executivo" && p.gestor_nome ? ` · responde a ${esc(primeiroNome(p.gestor_nome))}` : ""}</div></td>
             <td>${us.length ? us.map(a => { const u = unidadeInfo(a.sigla); const dono = u.dono_uid === p.id;
               const podeDono = ehAdmin() && !dono && !u.tipo && a.situacao === "aprovado" && p.situacao === "aprovado" && (p.papel || "representante") === "representante" && (p.cargo || "Representante") === "Representante";
-              return `<div><b>${esc(u.nome || a.sigla)}</b>${a.principal ? "" : " (extra)"} ${dono ? `<span class="etiqueta dono">Dono</span> ` : ""}<span class="sec">${esc(u.cidade_uf || "")} · ${esc(u.regiao || "")}${a.situacao !== "aprovado" ? " · " + esc(a.situacao) : ""}</span>${podeDono ? ` <button class="link-mini" data-acao="tornarDono" data-id="${esc(p.id)}" data-sigla="${esc(a.sigla)}">Tornar dono</button>` : ""}</div>`; }).join("") : `<span class="sec">${p.papel === "time" || !p.siglaPrincipal ? "Time (sem unidade)" : "–"}</span>`}
+              const carteira = !!(u.tipo === "executivo" || u.exec_nome);
+              return `<div><b>${esc(nomeUnidade(u) || a.sigla)}</b>${a.principal ? "" : " (extra)"} ${dono && !carteira ? `<span class="etiqueta dono">Dono</span> ` : ""}<span class="sec">${esc(u.cidade_uf || "")} · ${esc(u.regiao || "")}${a.situacao !== "aprovado" ? " · " + esc(a.situacao) : ""}</span>${podeDono ? ` <button class="link-mini" data-acao="tornarDono" data-id="${esc(p.id)}" data-sigla="${esc(a.sigla)}">Tornar dono</button>` : ""}</div>`; }).join("") : `<span class="sec">${p.papel === "time" || !p.siglaPrincipal ? "Time (sem unidade)" : "–"}</span>`}
               ${p.convite ? `<div class="sec">Entrou por convite do dono</div>` : ""}
               ${!siglaOk ? `<div class="sec" style="color:var(--danger)">A sigla não bate com o e-mail</div>` : ""}</td>
             <td>${esc(foneBonito(p.celular || ""))}</td>

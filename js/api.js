@@ -11,7 +11,25 @@
   const dominiosTexto = () => DOMINIOS.map(d => "@" + d).join(" ou ");
   // Carteira do executivo: "EX" + começo do id do login (é o que as regras conferem).
   const siglaExecutivo = (uid) => ("EX" + String(uid).slice(0, 8)).toUpperCase();
-  const nomeCarteira = (nome) => "Carteira de " + String(nome).trim().split(/\s+/).slice(0, 2).join(" ");
+  // Nomes de pessoas no padrão "Tatiane Freitas Silva Dias": primeira letra maiúscula, o resto minúsculo, e "de/da/do/dos/das/e" em minúsculo.
+  const PARTICULAS = new Set(["de", "da", "do", "das", "dos", "e", "di", "du", "del"]);
+  function nomeProprio(n) {
+    if (typeof n !== "string") return n;
+    const t = n.trim().replace(/\s+/g, " ");
+    if (!t || /[0-9@]/.test(t)) return n;
+    return t.toLocaleLowerCase("pt-BR").split(" ").map((w, i) => (i > 0 && PARTICULAS.has(w)) ? w
+      : w.split(/([-'’])/).map(x => x ? x.charAt(0).toLocaleUpperCase("pt-BR") + x.slice(1) : x).join("")).join(" ");
+  }
+  // Campos que guardam nome de pessoa (nome de empresa nunca passa por aqui).
+  const CAMPOS_NOME = ["solicitante_nome", "dono_nome", "exec_nome", "exec_gestor", "gestor_nome", "autor_nome", "criado_por_nome", "cuida_nome"];
+  function padronizarNomes(x, colecao) {
+    CAMPOS_NOME.forEach(k => { if (typeof x[k] === "string") x[k] = nomeProprio(x[k]); });
+    if (["perfis", "acessos", "convites"].includes(colecao) && typeof x.nome === "string") x.nome = nomeProprio(x.nome);
+    if (colecao === "unidades" && typeof x.nome === "string" && /^carteira de /i.test(x.nome)) x.nome = "Carteira de " + nomeProprio(x.nome.slice(12));
+    if (colecao === "pedidos" && x.leads && typeof x.leads === "object") Object.values(x.leads).forEach(l => { if (l && typeof l.cuida_nome === "string") l.cuida_nome = nomeProprio(l.cuida_nome); });
+    return x;
+  }
+  const nomeCarteira = (nome) => "Carteira de " + nomeProprio(String(nome)).trim().split(/\s+/).filter(w => !PARTICULAS.has(w)).slice(0, 2).join(" ");
   const siglaDoEmail = (email) => String(email || "").toLowerCase().split("@")[0].split(".")[0].toUpperCase();
 
   // Traduz erros técnicos para mensagens que o usuário entende.
@@ -177,7 +195,7 @@
     auth.languageCode = "pt-BR";
     const TS = () => firebase.firestore.FieldValue.serverTimestamp();
     const ts = (v) => v && v.toDate ? v.toDate().toISOString() : v || null;
-    const doc = (d) => { const x = d.data(); Object.keys(x).forEach(k => { if (x[k] && x[k].toDate) x[k] = ts(x[k]); }); return { id: d.id, ...x }; };
+    const doc = (d) => { const x = d.data(); Object.keys(x).forEach(k => { if (x[k] && x[k].toDate) x[k] = ts(x[k]); }); padronizarNomes(x, d.ref && d.ref.parent ? d.ref.parent.id : ""); return { id: d.id, ...x }; };
     const continuar = () => ({ url: location.origin + location.pathname });
 
     let pronto;
@@ -186,7 +204,7 @@
 
     const api = {
       demo: false,
-      traduzir, proximaSexta, limparEmail, limparTelefone, siglaDoEmail, normalizarTelefone, lerTelefones, lerEmails, foneTexto,
+      nomeProprio, traduzir, proximaSexta, limparEmail, limparTelefone, siglaDoEmail, normalizarTelefone, lerTelefones, lerEmails, foneTexto,
 
       async sessao() {
         const u = await esperarAuth();
@@ -199,6 +217,7 @@
 
       // Cadastro: cria o login e grava perfil, unidade e acesso (sem e-mail de confirmação; o time aprova).
       async cadastrar(email, senha, dados) {
+        dados = { ...dados, nome: nomeProprio(dados.nome) };
         email = email.trim().toLowerCase();
         // Refazer cadastro (cadastro excluído pelo time): reaproveita o login que já existe.
         const atual = auth.currentUser;
@@ -229,6 +248,7 @@
       },
       // Cadastro pelo convite: cria o login com o e-mail convidado e já entra liberado na unidade.
       async cadastrarComConvite(codigo, senha, dados) {
+        dados = { ...dados, nome: nomeProprio(dados.nome) };
         const c = await api.lerConvite(codigo);
         if (!c || c.usado) throw new Error("Este convite já foi usado ou não existe mais. Peça um novo para o dono da unidade.");
         if (Date.now() - new Date(c.criado_em).getTime() > 7 * 86400000) throw new Error("Este convite venceu (vale 7 dias). Peça um novo para o dono da unidade.");
@@ -350,7 +370,7 @@
           return falta.length;
         } catch (e) { return 0; }
       },
-      async atualizarPerfil(id, dados) { await db.doc("perfis/" + id).update(dados); },
+      async atualizarPerfil(id, dados) { if (typeof dados.nome === "string") dados = { ...dados, nome: nomeProprio(dados.nome) }; await db.doc("perfis/" + id).update(dados); },
       // dono = { uid, nome }: ao liberar, a pessoa vira dona da unidade (unidade ainda sem dono).
       async atualizarAcesso(id, situacao, dono) {
         const lote = db.batch();
@@ -369,7 +389,7 @@
           lote.update(a.ref, { situacao: "aprovado" });
           if ((p.cargo || "Representante") !== "Representante" || papel) continue;
           const u = await db.doc("unidades/" + a.data().sigla).get();
-          if (u.exists && !u.data().dono_uid && !u.data().tipo) lote.update(u.ref, { dono_uid: id, dono_nome: p.nome || "" });
+          if (u.exists && !u.data().dono_uid && !u.data().tipo) lote.update(u.ref, { dono_uid: id, dono_nome: nomeProprio(p.nome || "") });
         }
         await lote.commit();
       },
@@ -395,7 +415,7 @@
       async convites(sigla) { return (await db.collection("convites").where("sigla", "==", sigla).get()).docs.map(doc); },
       async convidar(dados) {
         const ref = db.collection("convites").doc();
-        await ref.set({ sigla: dados.sigla, email: dados.email.trim().toLowerCase(), nome: dados.nome, celular: dados.celular || null,
+        await ref.set({ sigla: dados.sigla, email: dados.email.trim().toLowerCase(), nome: nomeProprio(dados.nome), celular: dados.celular || null,
           criado_por: auth.currentUser.uid, criado_por_nome: cacheNome || null, criado_em: TS(), usado: false, usado_por: null, usado_em: null });
         return ref.id;
       },
@@ -741,7 +761,7 @@
 
     return {
       demo: true,
-      traduzir, proximaSexta, limparEmail, limparTelefone, siglaDoEmail, normalizarTelefone, lerTelefones, lerEmails, foneTexto,
+      nomeProprio, traduzir, proximaSexta, limparEmail, limparTelefone, siglaDoEmail, normalizarTelefone, lerTelefones, lerEmails, foneTexto,
       async sessao() { return usuario ? { ...usuario, verificado: !!(eu() && eu().emailVerificado) } : null; },
       async entrar(email) {
         await espera();
@@ -752,6 +772,7 @@
       async entrarComo(id) { usuario = { id, email: db.perfis.find(p => p.id === id).email }; },
       async esqueciSenha() { await espera(); },
       async cadastrar(email, senha, dados) {
+        dados = { ...dados, nome: nomeProprio(dados.nome) };
         await espera();
         email = email.trim().toLowerCase();
         if (!DOMINIOS.includes(email.split("@")[1])) throw new Error(`Use seu e-mail corporativo (${dominiosTexto()}).`);
@@ -769,6 +790,7 @@
       },
       async lerConvite(codigo) { const c = db.convites.find(x => x.id === codigo); return c ? copia(c) : null; },
       async cadastrarComConvite(codigo, senha, dados) {
+        dados = { ...dados, nome: nomeProprio(dados.nome) };
         await espera();
         const c = db.convites.find(x => x.id === codigo);
         if (!c || c.usado) throw new Error("Este convite já foi usado ou não existe mais. Peça um novo para o dono da unidade.");
