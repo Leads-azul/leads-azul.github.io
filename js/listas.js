@@ -26,13 +26,13 @@ window.LISTAS = {
 
   // Mensagens prontas. Variáveis: {contato} {empresa} {nome} {sigla} {cidade} {celular}
   mensagens: {
-    whatsapp: "Olá{contato}, tudo bem? Aqui é {nome}, da Azul Logística (unidade {sigla}, {cidade}).\nTrabalhamos com envios para todo o Brasil e gostaria de apresentar uma proposta para a {empresa}.\nPodemos conversar rapidamente sobre o volume de envios de vocês?",
-    emailAssunto: "Azul Logística: proposta de envios para {empresa}",
-    email: "Olá{contato}, tudo bem?\n\nAqui é {nome}, da Azul Logística (unidade {sigla}, {cidade}).\nTrabalhamos com envios para todo o Brasil e gostaria de apresentar uma proposta para a {empresa}.\n\nPosso te ligar para entender o volume de envios de vocês?\n\nAbraço,\n{nome}\nAzul Logística · {celular}",
+    whatsapp: "Olá{contato}, tudo bem? Aqui é {nome}, da equipe comercial da Azul Logística em {cidade}.\nAtendemos empresas que enviam cargas e encomendas para todo o Brasil e gostaria de apresentar uma proposta para a {empresa}.\nPodemos conversar rapidamente sobre os envios de vocês?",
+    emailAssunto: "Proposta de envios para a {empresa}",
+    email: "Olá{contato}, tudo bem?\n\nAqui é {nome}, da equipe comercial da Azul Logística em {cidade}.\nAtendemos empresas que enviam cargas e encomendas para todo o Brasil e gostaria de apresentar uma proposta para a {empresa}.\n\nPosso te ligar para entender o volume e os destinos dos envios de vocês?\n\nAtenciosamente,\n{nome}\nAzul Logística · {celular}",
     // Retomada: usada a partir da 2ª tentativa, quando a empresa ainda não respondeu.
-    whatsappRetomada: "Oi{contato}! Aqui é {nome}, da Azul Logística em {cidade}.\nTe mandei uma mensagem há alguns dias sobre os envios da {empresa}.\nConsegue me dizer um bom horário para uma conversa rápida, de 5 minutos?",
+    whatsappRetomada: "Oi{contato}! Aqui é {nome}, da equipe comercial da Azul Logística em {cidade}.\nTe mandei uma mensagem há alguns dias sobre os envios da {empresa}.\nConsegue me dizer um bom horário para uma conversa rápida, de 5 minutos?",
     emailRetomadaAssunto: "Retomando: envios da {empresa} com a Azul Logística",
-    emailRetomada: "Olá{contato}, tudo bem?\n\nTe escrevi há alguns dias sobre os envios da {empresa}.\nSe fizer sentido, me diga um bom horário para uma conversa rápida, de 5 minutos, ou com quem devo falar sobre os envios da empresa.\n\nAbraço,\n{nome}\nAzul Logística, unidade {sigla} · {celular}"
+    emailRetomada: "Olá{contato}, tudo bem?\n\nTe escrevi há alguns dias sobre os envios da {empresa}.\nSe fizer sentido, me diga um bom horário para uma conversa rápida, de 5 minutos, ou com quem devo falar sobre os envios da empresa.\n\nAbraço,\n{nome}\nAzul Logística · {celular}"
   },
 
   // Modelos de abordagem: a pessoa escolhe na hora de mandar o WhatsApp ou o e-mail e ainda pode editar o texto.
@@ -41,24 +41,24 @@ window.LISTAS = {
     { id: "primeiro", nome: "Primeiro contato" },
     { id: "retomada", nome: "Retomada (sem resposta)" },
     { id: "ligacao", nome: "Depois da ligação",
-      whatsapp: "Olá{contato}! Aqui é {nome}, da Azul Logística ({cidade}). Obrigado pela conversa de agora há pouco.\nComo combinamos, sigo por aqui com as informações sobre os envios da {empresa}.\nSe puder, me mande o volume médio de envios por mês e os principais destinos, que eu preparo uma cotação.",
+      whatsapp: "Olá{contato}! Aqui é {nome}, da equipe comercial da Azul Logística em {cidade}. Agradeço pela conversa de agora há pouco.\nComo combinamos, sigo por aqui com as informações sobre os envios da {empresa}.\nSe puder, me mande o volume médio de envios por mês e os principais destinos, que eu preparo uma cotação.",
       emailAssunto: "Conforme conversamos: envios da {empresa}",
-      email: "Olá{contato}, tudo bem?\n\nObrigado pela conversa por telefone. Como combinamos, sigo por aqui com as informações sobre os envios da {empresa}.\n\nPara preparar uma cotação, me passe por favor:\n- volume médio de envios por mês;\n- principais destinos;\n- tipo de carga (tamanho e peso aproximados).\n\nAbraço,\n{nome}\nAzul Logística, unidade {sigla} · {celular}",
+      email: "Olá{contato}, tudo bem?\n\nAgradeço pela conversa por telefone. Como combinamos, sigo por aqui com as informações sobre os envios da {empresa}.\n\nPara preparar uma cotação, me passe por favor:\n- volume médio de envios por mês;\n- principais destinos;\n- tipo de carga (tamanho e peso aproximados).\n\nAbraço,\n{nome}\nAzul Logística · {celular}",
       dica: "Use logo depois da ligação, enquanto a conversa está fresca." },
     { id: "cotacao", nome: "Envio de cotação",
-      whatsapp: "Olá{contato}! Aqui é {nome}, da Azul Logística.\nSegue a cotação para os envios da {empresa}, conforme o volume e os destinos que você me passou.\nFico à disposição para ajustar o que for preciso. Podemos falar amanhã para tirar dúvidas?",
+      whatsapp: "Olá{contato}! Aqui é {nome}, da equipe comercial da Azul Logística.\nSegue a cotação para os envios da {empresa}, conforme o volume e os destinos que você me passou.\nFico à disposição para ajustar o que for preciso. Podemos falar amanhã para tirar dúvidas?",
       emailAssunto: "Cotação Azul Logística para a {empresa}",
-      email: "Olá{contato}, tudo bem?\n\nSegue em anexo a cotação para os envios da {empresa}, conforme o volume e os destinos que conversamos.\n\nFico à disposição para ajustar o que for preciso. Posso te ligar amanhã para tirar dúvidas?\n\nAbraço,\n{nome}\nAzul Logística, unidade {sigla} · {celular}",
+      email: "Olá{contato}, tudo bem?\n\nSegue em anexo a cotação para os envios da {empresa}, conforme o volume e os destinos que conversamos.\n\nFico à disposição para ajustar o que for preciso. Posso te ligar amanhã para tirar dúvidas?\n\nAbraço,\n{nome}\nAzul Logística · {celular}",
       dica: "Lembre de anexar a cotação antes de enviar. Depois, marque o próximo contato para cobrar o retorno." },
     { id: "responsavel", nome: "Pedir o responsável",
-      whatsapp: "Olá! Aqui é {nome}, da Azul Logística (unidade {sigla}, {cidade}).\nGostaria de falar com a pessoa que cuida dos envios ou da logística da {empresa}.\nVocê pode me passar o nome e o melhor contato dela? Obrigado!",
-      emailAssunto: "Contato do responsável pelos envios da {empresa}",
-      email: "Olá, tudo bem?\n\nAqui é {nome}, da Azul Logística (unidade {sigla}, {cidade}).\nGostaria de falar com a pessoa que cuida dos envios ou da logística da {empresa}.\n\nVocê pode me passar o nome e o melhor contato dela?\n\nObrigado!\n{nome}\nAzul Logística · {celular}",
+      whatsapp: "Olá, tudo bem?\nAqui é {nome}, da equipe comercial da Azul Logística.\nGostaria do contato (e-mail ou telefone) do responsável pela área de logística da {empresa}. Consegue me ajudar?",
+      emailAssunto: "Contato do responsável pela logística da {empresa}",
+      email: "Olá, tudo bem?\n\nAqui é {nome}, da equipe comercial da Azul Logística.\nGostaria do contato (e-mail ou telefone) do responsável pela área de logística da {empresa}. Consegue me ajudar?\n\nAtenciosamente,\n{nome}\nAzul Logística · {celular}",
       dica: "Quando conseguir o nome, anote no lembrete do próximo contato." },
     { id: "reativacao", nome: "Reativação",
-      whatsapp: "Olá{contato}, tudo bem? Aqui é {nome}, da Azul Logística em {cidade}.\nConversamos há alguns meses sobre os envios da {empresa}. Como estão as coisas por aí?\nTemos novidades de prazos e destinos e gostaria de te mostrar. Podemos marcar uma conversa rápida?",
+      whatsapp: "Olá{contato}, tudo bem? Aqui é {nome}, da equipe comercial da Azul Logística em {cidade}.\nConversamos há alguns meses sobre os envios da {empresa}. Como estão as coisas por aí?\nTemos novidades de prazos e destinos e gostaria de te mostrar. Podemos marcar uma conversa rápida?",
       emailAssunto: "Novidades da Azul Logística para a {empresa}",
-      email: "Olá{contato}, tudo bem?\n\nConversamos há alguns meses sobre os envios da {empresa}. Como estão as coisas por aí?\n\nTemos novidades de prazos e destinos e gostaria de te mostrar. Podemos marcar uma conversa rápida, de 5 minutos?\n\nAbraço,\n{nome}\nAzul Logística, unidade {sigla} · {celular}",
+      email: "Olá{contato}, tudo bem?\n\nConversamos há alguns meses sobre os envios da {empresa}. Como estão as coisas por aí?\n\nTemos novidades de prazos e destinos e gostaria de te mostrar. Podemos marcar uma conversa rápida, de 5 minutos?\n\nAbraço,\n{nome}\nAzul Logística · {celular}",
       dica: "Para o lead que volta de Sem interesse. Vale perguntar se o volume ou a transportadora mudaram." }
   ],
 

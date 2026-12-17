@@ -1629,6 +1629,7 @@
         .replace(/\s*\(?unidade \{sigla\}\)?/g, "");
     }
     const contato = l.contato && !/fict/i.test(l.contato) ? ", " + primeiroNome(l.contato) : "";
+    if (!(u.cidade_uf || l.cidade_uf)) modelo = String(modelo || "").replace(/ em \{cidade\}/g, "");
     return modelo.replace(/\{contato\}/g, contato).replace(/\{empresa\}/g, l.empresa || "").replace(/\{nome\}/g, primeiroNome(E.perfil.nome))
       .replace(/\{sigla\}/g, l.sigla || "").replace(/\{cidade\}/g, u.cidade_uf || l.cidade_uf || "").replace(/\{celular\}/g, foneBonito(E.perfil.celular));
   }
@@ -2938,14 +2939,22 @@
     });
   }
 
+  // Mensagens do time para quem pediu a base: nome da pessoa e "base nº X", sem código interno.
+  // A unidade só aparece para quem usa mais de uma (ex.: "base nº 2 da unidade QOC04").
   function mensagemPedido(p, tipo) {
     const nome = primeiroNome(p.solicitante_nome);
     const ls = E.leads.filter(l => l.solicitacao_id === p.id);
     const abertos = ls.filter(trava).length;
-    if (tipo === "enviada") return `Olá, ${nome}! Os leads de ${segmentosDe(p)} da unidade ${p.sigla} já estão no Portal de Leads: ${urlPortal()}\nAtualize o status de cada contato por lá. Quando nenhum lead estiver em Novo ou Prospecção, você pode pedir uma nova base.`;
-    if (tipo === "cobrar") return `Olá, ${nome}! A unidade ${p.sigla} tem ${abertos} lead(s) em Novo ou Prospecção no Portal de Leads: ${urlPortal()}\nAtualize os contatos para liberar uma nova base.`;
-    if (tipo === "sem") return `Olá, ${nome}! Não encontramos leads de ${segmentosDe(p)} para a unidade ${p.sigla}. Faça um novo pedido no portal com outros segmentos, cidades ou com o CNPJ/CNAE das empresas: ${urlPortal()}`;
-    return `Olá, ${nome}! Recebemos o pedido de leads da unidade ${p.sigla} (${segmentosDe(p)}). A previsão de entrega é ${sexta(p.previsao)}.`;
+    const varias = (E.acessos || []).filter(a => a.uid === p.solicitante && a.situacao === "aprovado").length > 1;
+    const u = infoUnidade(p.sigla), carteira = u.tipo === "executivo" || !!u.exec_nome;
+    const n = numPedido(p);
+    const base = `base${n ? " nº " + n : ""}${varias && !carteira ? " da " + (u.nome ? u.nome : "unidade " + p.sigla) : ""}`;
+    const segs = listaE(p.segmentos || []);
+    const qtd = (k, um, varios) => `${k} ${k === 1 ? um : varios}`;
+    if (tipo === "enviada") return `Olá, ${nome}! Sua ${base} chegou: ${qtd(ls.length, "lead", "leads")}${segs ? " de " + segs : ""}.\nAcesse o Portal de Leads e atualize o status de cada contato: ${urlPortal()}\nQuando nenhum lead estiver em Novo ou Prospecção, você já pode pedir a próxima base.`;
+    if (tipo === "cobrar") return `Olá, ${nome}! Da sua ${base}, ainda ${abertos === 1 ? "tem 1 lead" : "tem " + abertos + " leads"} em Novo ou Prospecção.\nAtualize esses contatos no Portal de Leads para liberar a próxima base: ${urlPortal()}`;
+    if (tipo === "sem") return `Olá, ${nome}! Não encontramos leads para a sua ${base}${segs ? " (" + segs + ")" : ""}.\nFaça um novo pedido no portal com outros segmentos ou cidades, ou com o CNPJ/CNAE das empresas: ${urlPortal()}`;
+    return `Olá, ${nome}! Recebemos o seu pedido da ${base}${segs ? " (" + segs + ")" : ""}.\nPrevisão de entrega: ${sexta(p.previsao)}.`;
   }
 
   function janelaPedidoTime(id) {
@@ -3444,7 +3453,7 @@
       <div class="janela-corpo gerenciar">
         <section><h3>Dados</h3><p class="sub">Nome, celular e unidades da pessoa.</p>${bt("editarPessoa", "Editar dados")}</section>
         ${blocoEquipeComercial(p)}
-        ${eu ? "" : `<section><h3>Senha</h3><p class="sub">A pessoa esqueceu a senha? Gere um link para ela criar outra.</p>${bt("senha", "Senha nova")}</section>
+        ${eu ? "" : `<section><h3>Senha</h3><p class="sub">A pessoa esqueceu a senha? Gere uma senha provisória; depois ela troca em Minha conta.</p>${bt("senha", "Senha nova")}</section>
         <section><h3>Tipo de acesso</h3><p class="sub">Hoje: <b>${esc(PAPEL[papel])}</b>. ${papel === "admin" ? "Vê tudo e gerencia cadastros." : papel === "time" ? "Vê e trabalha pedidos e leads." : "Vê só as próprias unidades."}</p>
           <div class="acoes">${["representante", "time", "admin"].filter(x => x !== papel).map(x => bt("papel", "Tornar " + PAPEL[x].toLowerCase(), "", ` data-papel="${x}"`)).join("")}</div></section>
         <section class="zona-perigo"><h3>Zona de perigo</h3><p class="sub">Bloquear tira o acesso na hora. Excluir deixa o cadastro inativo (dá para reativar).</p>
@@ -3644,70 +3653,33 @@
   // Senha esquecida: o e-mail de redefinição não chega na caixa da Azul. O time refaz o acesso em 2 passos:
   // 1) exclui o login no Firebase (só dá pelo console no plano gratuito); 2) o portal gera um link de senha nova e manda pelo WhatsApp.
   const consoleUsuarios = () => `https://console.firebase.google.com/project/${encodeURIComponent((cfg.firebase && cfg.firebase.projectId) || "portal-leads-azul")}/authentication/users`;
+  // Senha esquecida: senha provisória no MESMO login (cadastro, carteira, pedidos e leads não mudam).
+  // O e-mail de redefinição não chega na Azul, então quem tem acesso ao projeto roda o comando no Cloud Shell.
+  const CLOUD_SHELL = "https://shell.cloud.google.com/?project=portal-leads-azul&show=terminal";
   function janelaSenha(id) {
     const p = E.perfis.find(x => x.id === id);
-    const unidades = E.acessos.filter(a => a.uid === id && a.situacao === "aprovado").map(a => a.sigla);
-    const principal = E.unidades.find(u => u.sigla === p.siglaPrincipal) || {};
-    const porLink = (p.cargo || "Representante") === "Representante" && (p.papel || "representante") === "representante" && principal.sigla && !principal.tipo && API.siglaDoEmail(p.email) === p.siglaPrincipal;
-    const outras = unidades.filter(sg => sg !== p.siglaPrincipal);
-    const eraDono = E.unidades.filter(u => u.dono_uid === id).map(u => u.sigla);
-    const notas = [
-      outras.length ? `Ela também usava ${esc(outras.map(rotulo).join(", "))}. Depois que entrar, ela pede essas unidades de novo em Minha conta.` : "",
-      eraDono.length ? `Ela era dona de ${esc(eraDono.map(rotulo).join(", "))}. Depois que entrar, clique em <b>Tornar dono</b> na linha dela.` : ""
-    ].filter(Boolean);
+    const comando = `node ~/senha/senha.js ${p.email}`;
     abrir(`
       <div class="janela-topo"><div><h2>Senha nova</h2><p>${esc(p.nome)} · ${esc(p.email)}</p></div><button class="fechar" data-fechar aria-label="Fechar">×</button></div>
       <div class="janela-corpo">
-        <p style="margin-top:0">São 2 passos. No fim, ${esc(primeiroNome(p.nome))} recebe um link pelo WhatsApp e cria a senha nova sozinha. Pedidos, leads e histórico continuam salvos.</p>
+        <p style="margin-top:0">${esc(primeiroNome(p.nome))} recebe uma <b>senha provisória</b> pelo WhatsApp e depois troca por uma senha própria em <b>Minha conta</b>. O cadastro, a carteira, os pedidos e os leads continuam iguais.</p>
         <ol class="passos-senha">
-          <li><span class="n">1</span><span><b>Exclua o login antigo no Firebase.</b> O botão copia o e-mail e abre a lista de usuários. Cole na busca e clique em <b>⋮ › Excluir conta</b>.
-            <span class="acao"><button class="btn btn-p" id="ps-firebase">Copiar e-mail e abrir o Firebase</button></span></span></li>
-          <li><span class="n">2</span><span><b>Gere o link da senha nova.</b> ${porLink
-            ? `A pessoa cria a senha e já entra liberada na unidade ${esc(rotulo(p.siglaPrincipal))}, sem aprovar de novo. O link vale ${VALIDADE_CONVITE} dias.`
-            : `O cadastro antigo sai do portal. A pessoa cria o acesso de novo, com o mesmo e-mail, e você aprova em Cadastros.`}
-            <span class="acao"><button class="btn btn-primario btn-p" id="ps-link">Já excluí, gerar o link</button></span></span></li>
+          <li><span class="n">1</span><span><b>Copie o comando e abra o Cloud Shell.</b>
+            <span class="acao"><button class="btn btn-primario btn-p" id="ps-shell">Copiar comando e abrir o Cloud Shell</button></span>
+            <code style="display:block;margin-top:8px;font-size:12px;word-break:break-all">${esc(comando)}</code></span></li>
+          <li><span class="n">2</span><span><b>No terminal, cole com Ctrl+V e aperte Enter.</b> Se aparecer a janela "Autorizar o Cloud Shell", clique em Autorizar.</span></li>
+          <li><span class="n">3</span><span><b>Mande a mensagem pronta.</b> Quando aparecer "OK: senha provisória definida", aperte Enter de novo: a mensagem com o link, o e-mail e a senha aparece no terminal. Copie e mande para ${esc(primeiroNome(p.nome))} pelo WhatsApp.</span></li>
         </ol>
-        ${notas.length ? `<p class="sub" style="font-size:13px">${notas.join(" ")}</p>` : ""}
+        <p class="sub" style="font-size:13px">Só funciona para quem tem acesso ao projeto do portal no Google Cloud. Não exclua o login no Firebase: isso desliga a pessoa da carteira e dos pedidos dela.</p>
       </div>
-      <div class="janela-rodape"><button class="btn" data-fechar>Fechar</button></div>`,
+      <div class="janela-rodape"><button class="btn" id="ps-copiar">Copiar só o comando</button><button class="btn btn-primario" data-fechar>Pronto</button></div>`,
     (j) => {
-      j.querySelector("#ps-firebase").addEventListener("click", async () => {
-        const ok = await copiar(p.email);
-        window.open(consoleUsuarios(), "_blank", "noopener");
-        aviso(ok ? "E-mail copiado. Cole na busca do Firebase e exclua a conta." : `Não deu para copiar. Procure por ${p.email} no Firebase.`);
+      j.querySelector("#ps-shell").addEventListener("click", async () => {
+        const ok = await copiar(comando);
+        window.open(CLOUD_SHELL, "_blank", "noopener");
+        aviso(ok ? "Comando copiado. No Cloud Shell, cole com Ctrl+V e aperte Enter." : `Não deu para copiar. Digite no Cloud Shell: ${comando}`);
       });
-      j.querySelector("#ps-link").addEventListener("click", async (ev) => {
-        const bt = ev.currentTarget;
-        if (!(await confirmar({ titulo: "Já excluiu o login no Firebase?", texto: `O cadastro antigo de <b>${esc(p.email)}</b> sai do portal e o link da senha nova é criado. Se o login ainda existir no Firebase, o link não funciona.`, botao: "Sim, gerar o link" }))) return;
-        try {
-          let codigo = null;
-          await ocupado(bt, async () => {
-            if (porLink) codigo = await API.convidar({ sigla: p.siglaPrincipal, email: p.email, nome: p.nome, celular: p.celular || null });
-            await API.excluirDeVez(id);
-          });
-          await recarregar();
-          janelaSenhaPronta(p, codigo);
-        } catch (e) { aviso(API.traduzir(e), true); }
-      });
-    });
-  }
-  function janelaSenhaPronta(p, codigo) {
-    const link = codigo ? linkConvite(codigo, true) : urlPortal();
-    const msg = codigo
-      ? `Olá, ${primeiroNome(p.nome)}! Aqui é ${primeiroNome(E.perfil.nome)}, do time de ${TIME}. Refiz o seu acesso ao ${cfg.nomeDoPortal || "Portal de Leads"}. Abra o link e crie uma senha nova (só para o portal): ${link}\n\nO link vale ${VALIDADE_CONVITE} dias e funciona só com o e-mail ${p.email}. Seus leads e pedidos continuam lá.`
-      : `Olá, ${primeiroNome(p.nome)}! Aqui é ${primeiroNome(E.perfil.nome)}, do time de ${TIME}. Refiz o seu acesso ao ${cfg.nomeDoPortal || "Portal de Leads"}. Abra ${link}, clique em Criar meu acesso e use o mesmo e-mail (${p.email}) com uma senha nova. Assim que terminar, me avise que eu libero.`;
-    const wa = zap(p.celular, msg);
-    abrir(`
-      <div class="janela-corpo" style="text-align:center;padding-top:28px">
-        <div class="ok-grande">✓</div>
-        <h2 style="margin:0 0 6px;font-size:21px">Acesso refeito</h2>
-        <p class="sub" style="margin:0 0 16px">Agora mande o link para <b class="forte">${esc(p.nome)}</b>.${codigo ? ` Ele vale até ${esc(validoAte({ criado_em: new Date().toISOString() }))}.` : " Quando ela refizer o cadastro, aprove em Cadastros."}</p>
-        <div class="campo" style="text-align:left"><label for="sp-link">${codigo ? "Link da senha nova" : "Link do portal"}</label><input id="sp-link" class="link-convite" type="text" readonly value="${esc(link)}"></div>
-      </div>
-      <div class="janela-rodape"><button class="btn" id="sp-copiar">Copiar mensagem</button>${wa ? `<a class="btn btn-zap" href="${esc(wa)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>` : ""}<button class="btn btn-primario" data-fechar>Pronto</button></div>`,
-    (j) => {
-      j.querySelector("#sp-link").addEventListener("focus", (e) => e.target.select());
-      j.querySelector("#sp-copiar").addEventListener("click", async () => aviso(await copiar(msg) ? "Mensagem com o link copiada. É só colar no WhatsApp." : "Não deu para copiar. Selecione o link e copie."));
+      j.querySelector("#ps-copiar").addEventListener("click", async () => aviso(await copiar(comando) ? "Comando copiado." : "Não deu para copiar. Selecione o comando e copie."));
     });
   }
 
